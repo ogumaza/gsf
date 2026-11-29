@@ -16,6 +16,8 @@
 #include "agblib/agb/gba.h"
 #include "ntdlib/rounding.h"
 #include "xsflib/bytes.h"
+#include "xsflib/psf/psf.h"
+#include "xsflib/text.h"
 
 #include "gsf/gsf_file.h"
 #include "rip/model.h"
@@ -305,8 +307,13 @@ std::string ProductCode(const std::string& code)
     return "AGB-" + code;
 }
 
-std::vector<uint8_t> LibraryFile(const SetImage& set, const xsflib::psf::Tags& tags)
+std::vector<uint8_t> LibraryFile(const SetImage& set, xsflib::psf::Tags tags)
 {
+    if (set.stub.power_on != 0)
+    {
+        tags[std::string(xsflib::psf::kPowerOnTag)] = xsflib::Hex(set.stub.power_on, 8, true);
+    }
+
     Section section;
     section.entry = kRomBase;
     section.address = kRomBase;

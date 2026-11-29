@@ -90,9 +90,10 @@ xsflib::rip::Timing TaggedTiming(xsflib::rip::Timing timing, std::optional<long 
 std::string ProductCode(const std::string& code);
 
 // The file of the library, and the file of a mini that starts song `song` with `library`, the name of the library. The
-// section of the mini is the number of the song at kSongAddress. MiniFile() throws std::logic_error for a song above
-// kMaxSong.
-std::vector<uint8_t> LibraryFile(const SetImage& set, const xsflib::psf::Tags& tags);
+// section of the mini is the number of the song at kSongAddress. A library whose stub has a power-on word gets the tag
+// xsflib::psf::kPowerOnTag with the word's address, such as "0x08123450". MiniFile() throws std::logic_error for a song
+// above kMaxSong.
+std::vector<uint8_t> LibraryFile(const SetImage& set, xsflib::psf::Tags tags);
 std::vector<uint8_t> MiniFile(uint32_t song, const std::string& library, xsflib::psf::Tags tags);
 
 } // namespace gsf::rip

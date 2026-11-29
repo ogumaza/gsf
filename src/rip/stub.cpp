@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -69,8 +70,28 @@ public:
     {
         for (const Operation& operation : operations)
         {
-            Write(operation);
+            if (operation.later_start)
+            {
+                WriteLaterStart(operation);
+            }
+            else
+            {
+                Write(operation);
+            }
         }
+    }
+
+    // Writes the power-on word, if an operation tests it. Returns its label, or nothing.
+    std::optional<int> WritePowerOnWord()
+    {
+        if (!power_on_)
+        {
+            return std::nullopt;
+        }
+
+        a_.Bind(*power_on_);
+        a_.Word(kPowerOnFirstMusic);
+        return power_on_;
     }
 
     // Writes each table that Write() loaded a value or a routine from, at its label.
@@ -87,6 +108,23 @@ public:
     }
 
 private:
+    // Writes `operation` behind a test of the power-on word: it runs when the word is 0.
+    void WriteLaterStart(const Operation& operation)
+    {
+        if (!power_on_)
+        {
+            power_on_ = a_.NewLabel();
+        }
+
+        const int skip = a_.NewLabel();
+        a_.LoadAddress(kR12, *power_on_);
+        a_.Ldr(kR12, kR12);
+        a_.Sub(kR12, kR12, 0, true);
+        a_.B(skip, Condition::kNe);
+        Write(operation);
+        a_.Bind(skip);
+    }
+
     void Write(const Operation& operation)
     {
         switch (operation.kind)
@@ -238,6 +276,7 @@ private:
 
     ArmAssembler& a_;
     std::vector<std::pair<int, std::vector<uint32_t>>> tables_;
+    std::optional<int> power_on_; // the label of the power-on word, once an operation tests it
 };
 
 // The interrupt handler that the BIOS calls in IRQ mode, with r0 to r3, r12 and lr saved. It acknowledges the
@@ -400,13 +439,15 @@ Stub BuildStub(const StubPlan& plan, uint32_t address)
         WriteInterruptHandler(a, writer, plan);
     }
 
-    // The literal pool, then the tables. A table can be larger than the reach of a load.
+    // The literal pool, the power-on word, then the tables. A table can be larger than the reach of a load.
     a.Pool();
+    const std::optional<int> power_on = writer.WritePowerOnWord();
     writer.WriteTables();
 
     Stub stub;
     stub.address = address;
     stub.loop = a.Address(loop);
+    stub.power_on = power_on ? a.Address(*power_on) : 0;
     stub.code = a.Finish();
     return stub;
 }

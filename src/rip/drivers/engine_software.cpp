@@ -51,6 +51,34 @@ using engine_software::GameStep;
 // The most arguments that a step of the game passes: the stub's calls take r0 to r3.
 constexpr size_t kMaxArguments = 4;
 
+// Returns the store at `place` of every song's start, with each song's value from a table, where every start has a
+// store of one address and size there. Returns nothing where the first start's step there is a call.
+std::optional<Operation> StoreFromTable(const std::vector<std::vector<GameStep>>& starts, size_t place)
+{
+    if (starts.empty() || place >= starts[0].size() || starts[0][place].size == 0)
+    {
+        return std::nullopt;
+    }
+
+    const GameStep& first = starts[0][place];
+    std::vector<uint32_t> values;
+    for (const std::vector<GameStep>& start : starts)
+    {
+        if (place >= start.size() || start[place].address != first.address || start[place].size != first.size ||
+            start[place].later_start != first.later_start)
+        {
+            throw std::logic_error(
+                "a store of a song's start has to be in every song's start, at one address and size");
+        }
+
+        values.push_back(start[place].values.at(0));
+    }
+
+    Operation store = Operation::Store(first.address, SongTable(std::move(values)), first.size);
+    store.later_start = first.later_start;
+    return store;
+}
+
 // The songs of the bank, by number. Every one is music.
 class EngineSoftwareDriver : public SongListDriver<engine_software::DriverInfo>
 {
@@ -141,14 +169,10 @@ std::vector<Operation> StepOperations(std::span<const GameStep> steps)
     std::vector<Operation> operations;
     for (const GameStep& step : steps)
     {
-        if (step.size == 0)
-        {
-            operations.push_back(Operation::Call(step.address, Constants(step.values)));
-        }
-        else
-        {
-            operations.push_back(Operation::Store(step.address, {step.values.at(0)}, step.size));
-        }
+        Operation operation = step.size == 0 ? Operation::Call(step.address, Constants(step.values))
+                                             : Operation::Store(step.address, {step.values.at(0)}, step.size);
+        operation.later_start = step.later_start;
+        operations.push_back(std::move(operation));
     }
 
     return operations;
@@ -165,6 +189,13 @@ std::vector<Operation> SongStartOperations(const std::vector<std::vector<GameSte
     std::vector<Operation> operations;
     for (size_t place = 0; place < places; place++)
     {
+        std::optional<Operation> store = StoreFromTable(starts, place);
+        if (store)
+        {
+            operations.push_back(std::move(*store));
+            continue;
+        }
+
         std::vector<uint32_t> routines(starts.size(), 0);
         std::vector<std::vector<uint32_t>> arguments(kMaxArguments, std::vector<uint32_t>(starts.size(), 0));
         size_t argument_count = 0;
@@ -176,9 +207,10 @@ std::vector<Operation> SongStartOperations(const std::vector<std::vector<GameSte
             }
 
             const GameStep& step = starts[song][place];
-            if (step.size != 0 || step.values.size() > kMaxArguments)
+            if (step.size != 0 || step.values.size() > kMaxArguments || step.later_start)
             {
-                throw std::logic_error("a song's start is calls of up to four arguments");
+                throw std::logic_error(
+                    "a song's start is calls of up to four arguments, and stores that every song makes");
             }
 
             routines[song] = step.address;

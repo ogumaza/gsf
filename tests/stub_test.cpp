@@ -330,6 +330,46 @@ void TestGameHandler()
     XSFLIB_CHECK(run.Gba().Load(kTimers, 4) == 5);
 }
 
+// An operation marked `later_start` runs behind a test of the stub's power-on word: not at 1, as ripped, and at 0. The
+// word follows the literal pool. A plan without a marked operation has no word, and the model runs a marked operation
+// only at a later start.
+void TestLaterStart()
+{
+    StubPlan plan;
+    Operation later = Operation::Store(kEwramBase + 0x208, {9}, 4);
+    later.later_start = true;
+    plan.start = {Operation::Store(kEwramBase + 0x200, {7}, 4), later, Operation::Store(kEwramBase + 0x204, {8}, 4)};
+    StubPlan unmarked = plan;
+    unmarked.start[1].later_start = false;
+    const gsf::rip::Stub stub = gsf::rip::BuildStub(plan, kStubAddress);
+    const gsf::rip::Stub plain = gsf::rip::BuildStub(unmarked, kStubAddress);
+    CartImage image = TestImage();
+    image.PutBytes(stub.address, stub.code);
+    const agblib::agb::Rom first_rom = image.ToRom();
+    image.Put32(stub.power_on, 0);
+    const agblib::agb::Rom later_rom = image.ToRom();
+
+    agblib::agb::System first(first_rom);
+    agblib::agb::System again(later_rom);
+    const bool first_ran = RunStart(first, stub) == ntdlib::arm::StopReason::kStopAddress;
+    const bool again_ran = RunStart(again, stub) == ntdlib::arm::StopReason::kStopAddress;
+    gsf::rip::ModelRun first_model(first_rom, plan, kSong, nullptr);
+    gsf::rip::ModelRun later_model(first_rom, plan, kSong, nullptr, false);
+
+    XSFLIB_CHECK(stub.power_on > stub.loop && stub.power_on < stub.address + stub.code.size());
+    XSFLIB_CHECK(stub.power_on % 4 == 0);
+    XSFLIB_CHECK(first_rom.U32(stub.power_on) == gsf::rip::kPowerOnFirstMusic);
+    XSFLIB_CHECK(plain.power_on == 0);
+    XSFLIB_CHECK(first_ran && again_ran);
+    XSFLIB_CHECK(first.Load(kEwramBase + 0x200, 4) == 7 && first.Load(kEwramBase + 0x204, 4) == 8);
+    XSFLIB_CHECK(first.Load(kEwramBase + 0x208, 4) == 0);
+    XSFLIB_CHECK(again.Load(kEwramBase + 0x200, 4) == 7 && again.Load(kEwramBase + 0x204, 4) == 8);
+    XSFLIB_CHECK(again.Load(kEwramBase + 0x208, 4) == 9);
+    XSFLIB_CHECK(first_model.Gba().Load(kEwramBase + 0x208, 4) == 0);
+    XSFLIB_CHECK(later_model.Gba().Load(kEwramBase + 0x208, 4) == 9);
+    XSFLIB_CHECK(later_model.Gba().Load(kEwramBase + 0x204, 4) == 8);
+}
+
 void TestBranchWord()
 {
     XSFLIB_CHECK(gsf::rip::BranchWord(kRomBase, kRomBase + 0xC0) == 0xEA00002E);
@@ -346,6 +386,7 @@ int main()
     TestModelRun();
     TestStandIn();
     TestGameHandler();
+    TestLaterStart();
     TestBranchWord();
 
     return xsflib::testing::Summary("stub");

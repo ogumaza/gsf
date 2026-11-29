@@ -213,9 +213,10 @@ void ListSongs(const gsf::rip::Driver& driver)
     std::fflush(stdout);
 }
 
-// Writes the library, the minis and the playlist into `out_dir`. The library has no tags. Each mini has `common` and
-// its title, length and fade. The minis are numbered in the order of `jobs`, with two digits or as many as the count
-// requires, and named after their titles. Returns 1 if a file can't be written, or 0.
+// Writes the library, the minis and the playlist into `out_dir`. The library's one tag is the stub's power-on word,
+// where the stub has one. Each mini has `common` and its title, length and fade. The minis are numbered in the order of
+// `jobs`, with two digits or as many as the count requires, and named after their titles. Returns 1 if a file can't be
+// written, or 0.
 int WriteSet(const gsf::rip::SetImage& set, const std::vector<Job>& jobs, const std::string& base,
              const xsflib::psf::Tags& common, const fs::path& out_dir, xsflib::cli::FileNameRegistries& names)
 {

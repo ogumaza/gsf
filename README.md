@@ -18,9 +18,14 @@ players built on mGBA play the sets.
   Vacation's sound effects aren't ripped.
 - Engine Software's driver: The Santa Clause 3: The Escape Clause, the US release. Each song of the game's bank is a
   song, and it starts as the game starts it: the music volume rises from 0 to 210 of 256 over its first 53 frames, and
-  song 6 starts at that volume at once. In those 53 frames, the music volume is one step of 4/256 behind the game's:
-  the fade-in starts a frame later than in the game. Song 5 is a jingle that plays once. Song 6 plays once too: the
-  game moves on before it loops. The sound effects play samples without a sequence and aren't ripped.
+  song 6 starts at that volume at once. A level song starts as a level of the game starts it in a play from the boot.
+  Another play can start a level song with its fade-in one step of 4/256 ahead or behind. The game's first music after
+  power-on, song 10 at the title, starts with one frame at full scale (a click of 16.7 ms) from a fault of the driver,
+  and the set's song 10 starts with it too. The game clicks only once a power-on: a later start of song 10 plays that
+  frame silent. The set's library has the tag `_power_on`, the address of a word in the set's code, and a player that
+  reads it can clear that word for a play after the first. Players that don't read the tag start the console afresh at
+  every play, and song 10 then clicks at every play. Song 5 is a jingle that plays once. Song 6 plays once too: the game moves
+  on before it loops. The sound effects play samples without a sequence and aren't ripped.
 - Frontline Studios' MOD player, the older player of the F U H Sound System: Hardcore Pool, the European release, and
   Garfield: The Search for Pooky and Games Explosion!, the US releases, and revision 2 of Garfield's European release.
   Each part of a module that the game starts at an order is a song, with the fade-in that the game starts it with. The
@@ -157,7 +162,10 @@ Each mini has the tags `title`, `game`, `length`, `fade` and `utf8`, and `artist
 `loop_length`, the time of one pass. `length` is `loop_start` plus two passes, or a little less for a loop with no intro
 whose first pass is a little shorter. A player that reads the two tags can play another number of passes. Other players
 show them as metadata and play the file as `length` gives it. The title is the song's number, such as "Song 5" or
-"Effect 12", with "(Unused)" after it where the game never plays it. The library has no tags. In Aero the Acro-Bat:
+"Effect 12", with "(Unused)" after it where the game never plays it. The library has no tags, except `_power_on` in a
+set whose music sounds different at the game's first music after power-on (The Santa Clause 3). Its value is the address
+of a 32-bit word that is 1 in the set. A player writes 0 to it before the boot for a play that comes after the game's
+first music, and the set then plays as the game does at a later start. In Aero the Acro-Bat:
 Rascal Rival Revenge, the game over's commands go on in silence after its last sound. Its length is the end of that
 sound, with a fade of 1 s. Each song of Hugo: The Evil Mirror that ends has the end of its last sound as its length,
 with a fade of 1 s. The options below set the other tags.

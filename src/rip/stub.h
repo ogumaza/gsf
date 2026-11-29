@@ -59,6 +59,10 @@ std::vector<Value> Constants(std::span<const uint32_t> words);
 // One thing that the stub does: a call of a routine (Thumb when bit 0 of its address is set) with up to four arguments,
 // a store of 1, 2 or 4 bytes, or a copy of `size` bytes. A call can take its routine from a table indexed by the song's
 // number. Its routines are then Thumb code, and an entry of 0 skips the call.
+//
+// An operation with `later_start` runs only at a start after the game's first music since power-on. The stub then
+// tests its power-on word (Stub::power_on) first, and runs the operation when the word is 0. The word is 1 as ripped. A
+// player writes 0 to it before the boot for a later start (xsflib/player/power_on.h).
 struct Operation
 {
     enum class Kind
@@ -79,6 +83,7 @@ struct Operation
     uint32_t size = 0;
     std::vector<Value> values;      // a call's arguments, or a store's value
     std::vector<uint32_t> routines; // a call's routine for each song, in place of `address`
+    bool later_start = false;
 };
 
 // What the stub runs for an interrupt. The model of the console has no interrupts. Each frame, the model runs the
@@ -115,13 +120,18 @@ struct StubPlan
     uint32_t game_handler = 0;
 };
 
-// A stub assembled at its address.
+// A stub assembled at its address. A stub with an operation marked `later_start` has a power-on word after its literal
+// pool, before its tables.
 struct Stub
 {
-    uint32_t address = 0; // the first instruction of the stub: the target of the first word of the cartridge
-    uint32_t loop = 0;    // the first instruction of the main loop: the wait for the next interrupt
+    uint32_t address = 0;  // the first instruction of the stub: the target of the first word of the cartridge
+    uint32_t loop = 0;     // the first instruction of the main loop: the wait for the next interrupt
+    uint32_t power_on = 0; // the address of the power-on word, or 0 for a stub without one
     std::vector<uint8_t> code;
 };
+
+// The value of the power-on word as ripped: a start of the game's first music.
+constexpr uint32_t kPowerOnFirstMusic = 1;
 
 // The bytes of the stub for `plan`: the room to find for it.
 uint32_t StubSize(const StubPlan& plan);

@@ -54,8 +54,9 @@ DmaBytes FirstTransfer(const TimedDma& dma)
     return {offset, size};
 }
 
-ModelRun::ModelRun(const agblib::agb::Rom& rom, const StubPlan& plan, uint32_t song, std::vector<uint8_t>* reads)
-    : plan_(plan), song_(song), system_(rom), owed_(plan.handlers.size())
+ModelRun::ModelRun(const agblib::agb::Rom& rom, const StubPlan& plan, uint32_t song, std::vector<uint8_t>* reads,
+                   bool first_music)
+    : plan_(plan), song_(song), first_music_(first_music), system_(rom), owed_(plan.handlers.size())
 {
     system_.MarkRomReads(reads);
     system_.on_io_write = [this](uint32_t address, int size, uint32_t)
@@ -143,6 +144,11 @@ void ModelRun::Run(const std::vector<Operation>& operations)
 {
     for (const Operation& operation : operations)
     {
+        if (operation.later_start && first_music_)
+        {
+            continue;
+        }
+
         switch (operation.kind)
         {
         case Operation::Kind::kCall:

@@ -51,8 +51,10 @@ class ModelRun
 {
 public:
     // Loads `rom`, marks the cartridge's reads in `reads` if it isn't null, and runs the plan's start with `song` as
-    // the song's number. Throws std::runtime_error when a routine fails.
-    ModelRun(const agblib::agb::Rom& rom, const StubPlan& plan, uint32_t song, std::vector<uint8_t>* reads);
+    // the song's number. `first_music` is the stub's test of its power-on word: the operations marked
+    // Operation::later_start run only when it's false. Throws std::runtime_error when a routine fails.
+    ModelRun(const agblib::agb::Rom& rom, const StubPlan& plan, uint32_t song, std::vector<uint8_t>* reads,
+             bool first_music = true);
     ModelRun(const ModelRun&) = delete;
     ModelRun& operator=(const ModelRun&) = delete;
 
@@ -82,6 +84,7 @@ private:
 
     StubPlan plan_;
     uint32_t song_;
+    bool first_music_;
     agblib::agb::System system_;
     std::vector<double> owed_; // for each handler, the runs that the frames so far still owe it
     uint64_t frames_ = 0;

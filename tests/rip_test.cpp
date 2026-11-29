@@ -243,6 +243,16 @@ void TestSetFiles()
     agblib::agb::Rom set_rom;
     const bool loaded = set_rom.Load(Utf8(TempPath("0009 Song 9.minigsf")), error);
 
+    // A library without a power-on word has no _power_on tag. One with a word names its address.
+    SetImage with_word = *set;
+    with_word.stub.power_on = 0x08000234;
+    xsflib::psf::PsfFile library;
+    xsflib::psf::PsfFile library_with_word;
+    XSFLIB_REQUIRE(!xsflib::psf::ParsePsf(gsf::rip::LibraryFile(*set, {}), library));
+    XSFLIB_REQUIRE(!xsflib::psf::ParsePsf(gsf::rip::LibraryFile(with_word, {}), library_with_word));
+    XSFLIB_CHECK(library.tags.empty());
+    XSFLIB_CHECK(library_with_word.tags.size() == 1 && library_with_word.tags.at("_power_on") == "0x08000234");
+
     // The set gives the library's image with the mini's song number.
     XSFLIB_REQUIRE(loaded);
     XSFLIB_CHECK(set_rom.GsfEntry() == kRomBase);
