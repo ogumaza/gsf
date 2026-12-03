@@ -248,7 +248,8 @@ struct PartSet
 // The games with a driver for each part, by the game code in the cartridge's header. The Legend of Zelda: A Link to the
 // Past & Four Swords plays A Link to the Past with Nintendo R&D2's driver, and its menus and Four Swords with MP2K. The
 // cartridge of Dragon Ball Z: Buu's Fury and Dragon Ball GT: Transformation contains three programs: the menu and the
-// two games. Each has a copy of Webfoot Technologies' driver and a song table.
+// two games. Each has a copy of Webfoot Technologies' driver and a song table. Kingdom Hearts: Chain of Memories plays
+// its music with MP2K, and its movies' sound with am3's movie player.
 struct PartsOfGame
 {
     std::string_view code;
@@ -263,6 +264,9 @@ const std::vector<PartsOfGame>& GamesWithParts()
          {{.name = "Menu", .find_part = FindWebfootPart, .part = 0},
           {.name = "Buu's Fury", .find_part = FindWebfootPart, .part = 1},
           {.name = "GT Transformation", .find_part = FindWebfootPart, .part = 2}}},
+        {"B8CE", {{FindMp2k, "Music"}, {FindAm3, "Movies"}}},
+        {"B8CP", {{FindMp2k, "Music"}, {FindAm3, "Movies"}}},
+        {"B8CJ", {{FindMp2k, "Music"}, {FindAm3, "Movies"}}},
     };
     return kGames;
 }

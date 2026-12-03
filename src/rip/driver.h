@@ -262,6 +262,10 @@ std::unique_ptr<Driver> FindFrontlineMod(const agblib::agb::Rom& rom, std::strin
 std::unique_ptr<Driver> FindFrontlineXm(const agblib::agb::Rom& rom, std::string& error);
 std::unique_ptr<Driver> FindEngineSoftware(const agblib::agb::Rom& rom, std::string& error);
 
+// am3's movie player: the sound of a game's movies. FindDriver() doesn't search for it: it plays a part of a game in
+// the table of games with a driver for each part.
+std::unique_ptr<Driver> FindAm3(const agblib::agb::Rom& rom, std::string& error);
+
 // Webfoot Technologies' driver in a cartridge with several programs, each with a copy of the driver and a song table:
 // the driver of song table `part`, in address order.
 std::unique_ptr<Driver> FindWebfootPart(const agblib::agb::Rom& rom, int part, std::string& error);

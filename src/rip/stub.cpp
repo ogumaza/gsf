@@ -426,6 +426,7 @@ Stub BuildStub(const StubPlan& plan, uint32_t address)
     a.Mov(kR0, 1);
     a.Strh(kR0, kR2, kIme);
     a.SetControl(kModeSystem);
+    writer.Write(plan.once);
 
     // The main loop: a wait for the next vertical blank, or for any interrupt without one, then the frame's work.
     a.Bind(loop);

@@ -38,6 +38,8 @@ constexpr uint32_t kData = kRomBase + 0x300; // the bytes 1 to 16
 
 // A Thumb routine that stores r0 at kThumbStored and returns with pop {pc}. The return stays in Thumb state.
 constexpr uint32_t kThumbStore = kRomBase + 0x380;
+// An ARM routine that stores IME at kOnceIme.
+constexpr uint32_t kRecordIme = kRomBase + 0x390;
 constexpr uint32_t kStubAddress = kRomBase + 0x400;
 constexpr uint32_t kImageSize = 0x800;
 
@@ -46,6 +48,7 @@ constexpr uint32_t kVblanks = kEwramBase + 0x110;
 constexpr uint32_t kTimers = kEwramBase + 0x114;
 constexpr uint32_t kFrames = kEwramBase + 0x118;
 constexpr uint32_t kThumbStored = kEwramBase + 0x11C;
+constexpr uint32_t kOnceIme = kEwramBase + 0x120;
 
 constexpr uint32_t kSong = 3;
 
@@ -82,6 +85,14 @@ CartImage TestImage(uint32_t song = kSong)
     {
         image.Put8(kData + i, uint8_t(i + 1));
     }
+
+    ntdlib::arm::ArmAssembler ime(kRecordIme);
+    ime.LoadConstant(12, 0x04000208);
+    ime.Ldrh(0, 12);
+    ime.LoadConstant(12, kOnceIme);
+    ime.Str(0, 12);
+    ime.Bx(ntdlib::arm::kLr);
+    image.PutBytes(kRecordIme, ime.Finish());
 
     // push {lr}; ldr r1, [pc, #4]; str r0, [r1]; pop {pc}; then the word.
     image.PutHalfwords(kThumbStore,
@@ -370,6 +381,39 @@ void TestLaterStart()
     XSFLIB_CHECK(later_model.Gba().Load(kEwramBase + 0x204, 4) == 8);
 }
 
+// `once` runs after the start, with the interrupts on, before the main loop. The model runs it in the first frame,
+// before the handlers, where a stand-in can take its routines, and in no other frame.
+void TestOnce()
+{
+    StubPlan plan = TestPlan();
+    plan.once = {Operation::Call(kRecordIme), Operation::Call(kRecord, {{9}, {2}})};
+    const gsf::rip::Stub stub = gsf::rip::BuildStub(plan, kStubAddress);
+    const agblib::agb::Rom rom = RomWithStub(TestImage(), stub);
+    agblib::agb::System system(rom);
+
+    XSFLIB_CHECK(RunStart(system, stub) == ntdlib::arm::StopReason::kStopAddress);
+    XSFLIB_CHECK(system.Load(kOnceIme, 2) == 1);
+    XSFLIB_CHECK(system.Load(kRecorded, 4) == 9 && system.Load(kRecorded + 4, 4) == 2);
+    XSFLIB_CHECK(system.Load(kThumbStored, 4) == 100 + kSong);
+
+    gsf::rip::ModelRun run(rom, plan, kSong, nullptr);
+    std::vector<uint32_t> calls;
+    run.on_call = [&](agblib::agb::System&, uint32_t routine)
+    {
+        calls.push_back(routine);
+        return false;
+    };
+
+    XSFLIB_CHECK(run.Gba().Load(kRecorded, 4) == 5);
+    run.Frame();
+    run.Frame();
+
+    XSFLIB_CHECK(run.Gba().Load(kRecorded, 4) == 9);
+    XSFLIB_CHECK(calls ==
+                 (std::vector<uint32_t>{kRecordIme, kRecord, kCountVblank, kCountTimer, kCountTimer, kCountFrame,
+                                        kCountVblank, kCountTimer, kCountTimer, kCountTimer, kCountFrame}));
+}
+
 void TestBranchWord()
 {
     XSFLIB_CHECK(gsf::rip::BranchWord(kRomBase, kRomBase + 0xC0) == 0xEA00002E);
@@ -387,6 +431,7 @@ int main()
     TestStandIn();
     TestGameHandler();
     TestLaterStart();
+    TestOnce();
     TestBranchWord();
 
     return xsflib::testing::Summary("stub");

@@ -3,7 +3,8 @@
 // The plan of a stub, run on the agblib model of the GBA (agblib::agb::System): the calls, stores and copies of the
 // stub, in the same order. The model runs no interrupts. Each frame runs the handlers in the order of the plan: a
 // handler of the vertical blank once, and each other handler as often as its interrupt comes in a frame. The operations
-// of the main loop follow. A ripper trims a set to the bytes of the cartridge that these runs read.
+// of the main loop follow. The first frame runs the plan's `once` before them. A ripper trims a set to the bytes of the
+// cartridge that these runs read.
 //
 // The model runs no timed DMA either: a DMA at the blanks or for the sound FIFOs reads nothing in a run. A run records
 // each such DMA that the code starts with its source in the cartridge. A rip then checks the bytes that the DMA reads.
@@ -58,7 +59,7 @@ public:
     ModelRun(const ModelRun&) = delete;
     ModelRun& operator=(const ModelRun&) = delete;
 
-    // Runs a frame. Throws std::runtime_error when a routine fails.
+    // Runs a frame: in the first, the plan's `once` first. Throws std::runtime_error when a routine fails.
     void Frame();
 
     // The frames run so far.

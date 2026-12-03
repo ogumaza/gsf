@@ -68,6 +68,13 @@ ModelRun::ModelRun(const agblib::agb::Rom& rom, const StubPlan& plan, uint32_t s
 
 void ModelRun::Frame()
 {
+    // The stub runs `once` before the first vertical blank. Here it runs after PrepareModel(), which can stand in for
+    // its routines.
+    if (frames_ == 0)
+    {
+        Run(plan_.once);
+    }
+
     // The handlers of the vertical blank run once a frame. The others run as often as their interrupts come: the whole
     // part of the runs that the frames so far owe them.
     for (size_t h = 0; h < plan_.handlers.size(); h++)

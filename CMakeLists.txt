@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 cmake_minimum_required(VERSION 3.20)
-project(gsf VERSION 0.7.0 LANGUAGES C CXX)
+project(gsf VERSION 0.8.0 LANGUAGES C CXX)
 
 # xsflib is a library for players and rippers of the PSF family. It's a submodule. Its XsflibProject.cmake sets what a
 # project built on it starts with: C++20, a release build by default, the static C runtime, the options that keep the
@@ -42,6 +42,7 @@ add_library(gsf_rip STATIC
     src/rip/driver.cpp
     src/rip/driver.h
     src/rip/drivers/alphadream.cpp
+    src/rip/drivers/am3.cpp
     src/rip/drivers/brownie.cpp
     src/rip/drivers/engine_software.cpp
     src/rip/drivers/frontline_mod.cpp
@@ -75,7 +76,7 @@ target_link_libraries(gsf_rip PUBLIC gsf_format xsflib::rip ntdlib::arm_assemble
                       agblib::sequence_export_webfoot
                       agblib::frontline_mod agblib::sequence_export_frontline_mod
                       agblib::frontline_xm agblib::sequence_export_frontline_xm
-                      agblib::engine_software agblib::sequence_export_engine_software)
+                      agblib::engine_software agblib::sequence_export_engine_software agblib::am3_game)
 target_compile_options(gsf_rip PRIVATE ${GSF_WARNINGS})
 
 # gsfrip rips a game's music into a GSF set. On Windows, its code page is UTF-8.

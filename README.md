@@ -74,6 +74,10 @@ players built on mGBA play the sets.
   table is a song, and it plays at the music volume that the game starts with: 4 of 8, and 3 in GT Transformation. GT
   Transformation halves its music volume on one screen, and the set doesn't follow it. The sound effects play samples
   without a sequence and aren't ripped.
+- am3's movie player: the movies of Kingdom Hearts: Chain of Memories, its US, European and Japanese releases. The
+  sound of each movie is a song, numbered as the game numbers its movies, 1 to 5. A song starts as the game's movie
+  mode starts the movie, with no key to skip it, and its sound starts about 0.1 s in, after the movie's open. The game's
+  music is MP2K's (below).
 - MP2K, the sound driver of Nintendo's SDK, which most GBA games use. Each entry of the song table is a song, and it
   plays as the driver starts it. Where a game's code sets a song up before it starts it, with another number of
   channels, a reverb or a volume, the set does the same. Golden Sun: The Lost Age has Camelot's version of the driver
@@ -85,6 +89,8 @@ MP2K plays the menus and Four Swords. `gsfrip` rips a set for each. The cartridg
 contains three programs, the menu and the two games, each with a copy of Webfoot Technologies' driver and a song table.
 `gsfrip` rips a set for each: `Menu`, `Buu's Fury` and `GT Transformation`. Their songs are numbered through the three
 song tables, as `--list` shows: the menu has song 0, Buu's Fury songs 1 to 53 and GT Transformation songs 54 to 78.
+Kingdom Hearts: Chain of Memories plays its music on MP2K and its movies' sound on am3's movie player. `gsfrip` rips a
+set for each: `Music` and `Movies`.
 
 A game with another driver gets "no sound driver that gsf rips found".
 
@@ -239,7 +245,7 @@ tests/               the CTest suites
 
 ## Credits
 
-GSF was developed by CaitSith2 and Zoopd.
+The credits for the code that gsf builds on are in the READMEs of its libraries.
 
 ## Licence
 

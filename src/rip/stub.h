@@ -3,7 +3,8 @@
 // The stub of a set: the ARM code that replaces the start-up code of the game. The first word of the cartridge branches
 // to it. The stub sets up the stacks and the interrupt handler. It makes the calls of the start-up code that set up the
 // sound driver, and starts the song whose number the mini stores. It then runs the driver as the game does: the
-// routines that the interrupt handler of the game calls, and those that the main loop calls after each vertical blank.
+// routines that the interrupt handler of the game calls, any routine that the game runs once with the interrupts on,
+// and those that the main loop calls after each vertical blank.
 //
 // The code of the stub follows the ARM Architecture Reference Manual and the description of the GBA BIOS in GBATEK. The
 // BIOS calls the interrupt handler of the stub through the word at 0x03007FFC. The handler acknowledges each interrupt
@@ -108,6 +109,10 @@ struct StubPlan
 
     // What the interrupt handler runs, for each interrupt, in this order.
     std::vector<InterruptHandler> handlers;
+
+    // What the stub runs once with the interrupts on, before the main loop: a routine of the game that returns only
+    // when its sound ends, such as the play of a movie, which waits on what its interrupts do.
+    std::vector<Operation> once;
 
     // What the main loop runs after each vertical blank.
     std::vector<Operation> frame;
