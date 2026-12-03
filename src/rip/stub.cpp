@@ -13,6 +13,7 @@
 #include "agblib/agb/rom.h"
 #include "agblib/agb/system.h"
 #include "ntdlib/arm/assembler.h"
+#include "xsflib/bytes.h"
 
 namespace gsf::rip
 {
@@ -27,6 +28,7 @@ using ntdlib::arm::kLr;
 using ntdlib::arm::kModeIrq;
 using ntdlib::arm::kModeSupervisor;
 using ntdlib::arm::kModeSystem;
+using ntdlib::arm::kPc;
 using ntdlib::arm::kSp;
 
 namespace
@@ -45,6 +47,9 @@ constexpr uint32_t kVblankIrqEnable = 0x0008; // DISPSTAT's bit
 constexpr uint32_t kHalt = 0x02;
 constexpr uint32_t kVblankIntrWait = 0x05;
 
+// The BIOS call that unpacks the loader of a game: LZ77UnCompReadNormalWrite8bit.
+constexpr uint32_t kLz77UnpackBytes = 0x11;
+
 // The registers of the stub's operations. A call takes its arguments in r0 to r3 and its routine in r12. The stub keeps
 // nothing in a register across a call.
 constexpr int kR0 = 0;
@@ -53,9 +58,20 @@ constexpr int kR2 = 2;
 constexpr int kR3 = 3;
 constexpr int kR12 = 12;
 
+// The registers of the hook of a boot stub.
+constexpr int kR9 = 9;
+constexpr int kR10 = 10;
+
 constexpr uint16_t Bit(int r)
 {
     return uint16_t(1u << r);
+}
+
+// rd = the number of the song: the halfword at kSongAddress.
+void LoadSong(ArmAssembler& a, int rd)
+{
+    a.Mov(rd, kSongAddress & 0xFF000000);
+    a.Ldrh(rd, rd, int(kSongAddress & 0xFF));
 }
 
 // Assembles each of a plan's operations.
@@ -203,7 +219,7 @@ private:
         const int label = a_.NewLabel();
         const int skip = a_.NewLabel();
         tables_.emplace_back(label, routines);
-        LoadSong(kR12);
+        LoadSong(a_, kR12);
         a_.LoadAddress(kLr, label);
         a_.LdrIndexed(kR12, kLr, kR12, 2);
         a_.Sub(kR12, kR12, 0, true);
@@ -219,7 +235,7 @@ private:
         {
             const int label = a_.NewLabel();
             tables_.emplace_back(label, value.table);
-            LoadSong(kR12);
+            LoadSong(a_, kR12);
             a_.LoadAddress(rd, label);
             a_.LdrIndexed(rd, rd, kR12, 2);
             return;
@@ -231,18 +247,11 @@ private:
             return;
         }
 
-        LoadSong(rd);
+        LoadSong(a_, rd);
         if (value.constant != 0)
         {
             a_.Add(rd, rd, value.constant);
         }
-    }
-
-    // rd = the number of the song: the halfword at kSongAddress.
-    void LoadSong(int rd)
-    {
-        a_.Mov(rd, kSongAddress & 0xFF000000);
-        a_.Ldrh(rd, rd, int(kSongAddress & 0xFF));
     }
 
     // A loop of words where the size is a multiple of 4, or else of bytes.
@@ -308,6 +317,84 @@ void WriteInterruptHandler(ArmAssembler& a, OperationWriter& writer, const StubP
     a.Pop(Bit(kR0) | Bit(kLr));
     a.SetControl(kModeIrq | kIrqsOff | kFiqsOff);
     a.Bx(kLr);
+}
+
+// Throws std::logic_error for a plan that a boot stub can't follow.
+void CheckBootPlan(const BootPlan& plan)
+{
+    if ((plan.exit_instruction == 0) == (plan.continuation == 0))
+    {
+        throw std::logic_error("a hook ends with an instruction or with a jump");
+    }
+
+    for (const std::vector<uint8_t>& record : plan.songs)
+    {
+        if (record.size() != plan.song_bytes.size())
+        {
+            throw std::logic_error("the record of a song has a byte for each address");
+        }
+    }
+
+    for (const RegisterValue& value : plan.registers)
+    {
+        if (value.reg < kFirstPlanRegister || value.reg > kLastPlanRegister)
+        {
+            throw std::logic_error("a boot plan sets registers from r4 to r11");
+        }
+    }
+}
+
+// The bytes of a song's record in one word of the stub.
+constexpr size_t kRecordWord = sizeof(uint32_t);
+
+// The hook of a boot stub. It writes with r9 and r10 alone, and changes no flag. `tables` are the labels of the tables
+// of the songs' records, one for each word of a record.
+void WriteHook(ArmAssembler& a, const BootPlan& plan, std::span<const int> tables)
+{
+    const bool jumps = plan.continuation != 0;
+    if (jumps)
+    {
+        a.Push(Bit(kR9) | Bit(kR10));
+    }
+
+    for (const MemoryPatch& patch : plan.patches)
+    {
+        a.LoadConstant(kR9, patch.address);
+        for (const uint8_t byte : patch.bytes)
+        {
+            a.Mov(kR10, byte);
+            a.StrbPost(kR10, kR9, 1);
+        }
+    }
+
+    for (size_t i = 0; i < plan.song_bytes.size(); i++)
+    {
+        if (i % kRecordWord == 0)
+        {
+            LoadSong(a, kR10);
+            a.LoadAddress(kR9, tables[i / kRecordWord]);
+            a.LdrIndexed(kR10, kR9, kR10, 2);
+        }
+        else
+        {
+            // The assembler shifts only inside an AND: an AND with every bit set gives the shifted word.
+            a.LoadConstant(kR9, 0xFFFFFFFF);
+            a.AndShifted(kR10, kR9, kR10, 8);
+        }
+
+        a.LoadConstant(kR9, plan.song_bytes[i]);
+        a.Strb(kR10, kR9);
+    }
+
+    if (jumps)
+    {
+        a.Pop(Bit(kR9) | Bit(kR10));
+        a.LoadConstant(kPc, plan.continuation);
+    }
+    else
+    {
+        a.Word(plan.exit_instruction);
+    }
 }
 
 } // namespace
@@ -472,6 +559,70 @@ Stub BuildStub(const StubPlan& plan, uint32_t address)
     stub.address = address;
     stub.loop = a.Address(loop);
     stub.power_on = power_on ? a.Address(*power_on) : 0;
+    stub.code = a.Finish();
+    return stub;
+}
+
+Stub BuildBootStub(const BootPlan& plan, uint32_t address)
+{
+    CheckBootPlan(plan);
+    ArmAssembler a(address);
+    const int hook = a.NewLabel();
+
+    // The tables of the songs' records, one for each word of a record. The bytes past a record's end are 0.
+    std::vector<int> tables((plan.song_bytes.size() + kRecordWord - 1) / kRecordWord);
+    for (int& table : tables)
+    {
+        table = a.NewLabel();
+    }
+
+    // The stacks of the modes, with the interrupts on in the CPSR, as the entry code of the game leaves them.
+    static constexpr std::pair<uint32_t, uint32_t> kStacks[] = {
+        {kModeIrq, kIrqStack}, {kModeSupervisor, kSupervisorStack}, {kModeSystem, kSystemStack}};
+    for (const auto& [mode, stack] : kStacks)
+    {
+        a.SetControl(mode);
+        a.LoadConstant(kSp, stack);
+    }
+
+    // The loader, with the words replaced in it. The BIOS call changes r0 and r1.
+    a.LoadConstant(kR0, plan.loader_source);
+    a.LoadConstant(kR1, plan.loader);
+    a.Push(Bit(kR0) | Bit(kR1));
+    a.Swi(kLz77UnpackBytes);
+    a.Pop(Bit(kR0) | Bit(kR1));
+    for (const auto& [word, value] : plan.loader_words)
+    {
+        a.LoadConstant(kR2, word);
+        a.LoadConstant(kR3, value);
+        a.Str(kR3, kR2);
+    }
+    a.LoadConstant(kR2, plan.hook_word);
+    a.LoadAddress(kR3, hook);
+    a.Str(kR3, kR2);
+
+    for (const RegisterValue& value : plan.registers)
+    {
+        a.LoadConstant(value.reg, value.value);
+    }
+    a.Bx(kR1);
+
+    a.Bind(hook);
+    WriteHook(a, plan, tables);
+
+    a.Pool();
+    for (size_t word = 0; word < tables.size(); word++)
+    {
+        a.Bind(tables[word]);
+        for (std::vector<uint8_t> record : plan.songs)
+        {
+            record.resize(kRecordWord * tables.size());
+            a.Word(xsflib::LoadLe32(&record[kRecordWord * word]));
+        }
+    }
+
+    Stub stub;
+    stub.address = address;
     stub.code = a.Finish();
     return stub;
 }

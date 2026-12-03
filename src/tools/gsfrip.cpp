@@ -55,7 +55,8 @@ constexpr char kUsage[] =
     "Drivers: AlphaDream's, Brownie Brown's, Engine Software's, Frontline Studios' MOD and XM-like\n"
     "players, ITE Media's, Konami's, Logik State's, Nintendo R&D1's, Nintendo R&D2's, Quintet's,\n"
     "Webfoot Technologies' and MP2K, am3's movie player for the movies of Kingdom Hearts: Chain of\n"
-    "Memories, and the game's stream player for its ending song.\n"
+    "Memories, the game's stream player for its ending song, and the NES emulator of The Legend of\n"
+    "Zelda and Zelda II in the Classic NES Series and Famicom Mini.\n"
     "\n"
     "options:\n"
     "  -o, --output DIR     put the rips in DIR\n"
@@ -429,7 +430,7 @@ int RipSet(const std::string& input, const agblib::agb::Rom& rom, const gsf::rip
     // the trim too, for the check that the music reads none of the bytes it replaces.
     const bool effects = std::any_of(jobs.begin(), jobs.end(), [](const Job& job) { return job.effect; });
     const gsf::rip::StubPlan plan = effects ? driver.PlanWithEffects() : driver.Plan();
-    const bool cover = o.trim || gsf::rip::StubInImage(rom.Size(), plan);
+    const bool cover = o.trim || gsf::rip::StubInImage(rom.Size(), driver, plan);
     gsf::rip::Coverage coverage = RunJobs(rom, driver, plan, cover, o, jobs);
     if (!DropSilentJobs(input, effects, jobs))
     {
@@ -438,7 +439,7 @@ int RipSet(const std::string& input, const agblib::agb::Rom& rom, const gsf::rip
 
     std::string error;
     std::optional<gsf::rip::SetImage> set =
-        gsf::rip::PlaceStub(gsf::rip::CartridgeImage(rom), plan, jobs.front().song, error);
+        gsf::rip::PlaceStub(gsf::rip::CartridgeImage(rom), driver, plan, jobs.front().song, error);
     if (!set)
     {
         std::fprintf(stderr, "error: %s: %s\n", input.c_str(), error.c_str());

@@ -52,18 +52,93 @@ StubPlan SmallPlan()
     return plan;
 }
 
+// A driver of one song that plays a plan.
+class PlanDriver : public gsf::rip::Driver
+{
+public:
+    explicit PlanDriver(StubPlan plan = SmallPlan()) : plan_(std::move(plan))
+    {
+    }
+
+    std::string Name() const override
+    {
+        return "a plan driver";
+    }
+
+    const std::vector<std::string>& Log() const override
+    {
+        return log_;
+    }
+
+    int SongCount() const override
+    {
+        return 1;
+    }
+
+    bool HasSong(int song) const override
+    {
+        return song == 0;
+    }
+
+    StubPlan Plan() const override
+    {
+        return plan_;
+    }
+
+    std::optional<xsflib::rip::Timing> SongTiming(int) const override
+    {
+        return std::nullopt;
+    }
+
+private:
+    StubPlan plan_;
+    std::vector<std::string> log_;
+};
+
+// A driver without a plan, whose stub boots the game.
+class BootDriver : public PlanDriver
+{
+public:
+    BootDriver() : PlanDriver(StubPlan{})
+    {
+    }
+
+    std::optional<gsf::rip::Stub> ReadyStub(uint32_t address) const override
+    {
+        gsf::rip::BootPlan plan;
+        plan.loader_source = kRomBase + 0x200;
+        plan.loader = 0x03007400;
+        plan.hook_word = 0x03007454;
+        plan.continuation = 0x060076E8;
+        return gsf::rip::BuildBootStub(plan, address);
+    }
+};
+
+// PlaceStub() with a driver of `plan`.
+std::optional<SetImage> PlacePlan(const std::vector<uint8_t>& rom, const StubPlan& plan, uint32_t first_song,
+                                  std::string& error)
+{
+    return gsf::rip::PlaceStub(rom, PlanDriver(plan), plan, first_song, error);
+}
+
+// StubInImage() with a driver of SmallPlan().
+bool SmallStubInImage(size_t size)
+{
+    return gsf::rip::StubInImage(size, PlanDriver(), SmallPlan());
+}
+
 void TestPlaceStubAfterImage()
 {
     // An image whose size isn't a multiple of 4: the stub starts at the next multiple.
     const std::vector<uint8_t> rom(0x1001, 0x55);
     std::string error;
 
-    const std::optional<SetImage> set = gsf::rip::PlaceStub(rom, SmallPlan(), 2, error);
+    const std::optional<SetImage> set = PlacePlan(rom, SmallPlan(), 2, error);
 
     XSFLIB_REQUIRE(set.has_value());
     XSFLIB_CHECK(set->stub.address == kRomBase + 0x1004);
     XSFLIB_CHECK(set->image.size() == 0x1004 + set->stub.code.size());
-    XSFLIB_CHECK(!gsf::rip::StubInImage(rom.size(), SmallPlan()));
+    XSFLIB_CHECK(!SmallStubInImage(rom.size()));
     XSFLIB_CHECK(set->image[0x1000] == 0x55 && set->image[0x1001] == 0 && set->image[4] == 0x55);
     XSFLIB_CHECK(xsflib::LoadLe32(set->image.data()) == gsf::rip::BranchWord(kRomBase, kRomBase + 0x1004));
 
@@ -72,7 +147,7 @@ void TestPlaceStubAfterImage()
     XSFLIB_CHECK(set->image[0xBD] == 0x55 && set->image[0xC0] == 0x55);
 
     // A song above 16 bits doesn't fit.
-    XSFLIB_CHECK(!gsf::rip::PlaceStub(rom, SmallPlan(), 0x10000, error) && error.find("65535") != std::string::npos);
+    XSFLIB_CHECK(!PlacePlan(rom, SmallPlan(), 0x10000, error) && error.find("65535") != std::string::npos);
 }
 
 void TestMiniOfLargeImage()
@@ -81,7 +156,7 @@ void TestMiniOfLargeImage()
     // high byte of its start, 0x08. It still does.
     const std::vector<uint8_t> rom(0x01000000, 0x66);
     std::string error;
-    const std::optional<SetImage> set = gsf::rip::PlaceStub(rom, SmallPlan(), 7, error);
+    const std::optional<SetImage> set = PlacePlan(rom, SmallPlan(), 7, error);
     XSFLIB_REQUIRE(set.has_value());
     XSFLIB_CHECK(set->stub.address == 0x09000000);
     XSFLIB_CHECK(xsflib::LoadLe16(&set->image[0xBE]) == 7);
@@ -104,6 +179,35 @@ void TestMiniOfLargeImage()
     XSFLIB_CHECK(threw);
 }
 
+// A driver's ready stub goes where its plan's stub would go. The model's runs of its empty plan read nothing.
+void TestReadyStub()
+{
+    const BootDriver driver;
+    const StubPlan plan = driver.Plan();
+    const std::vector<uint8_t> image(0x1001, 0x55);
+    agblib::agb::Rom rom;
+    rom.Assign(image);
+    std::string error;
+
+    const std::optional<SetImage> set = gsf::rip::PlaceStub(image, driver, plan, 2, error);
+    const gsf::rip::Coverage coverage = gsf::rip::CoverSong(rom, driver, plan, 0, 60);
+
+    XSFLIB_REQUIRE(set.has_value());
+    XSFLIB_CHECK(set->stub.address == kRomBase + 0x1004);
+    XSFLIB_CHECK(set->stub.code == driver.ReadyStub(kRomBase + 0x1004)->code);
+    XSFLIB_CHECK(xsflib::LoadLe32(set->image.data()) == gsf::rip::BranchWord(kRomBase, kRomBase + 0x1004));
+    XSFLIB_CHECK(set->image[0xBE] == 2);
+    XSFLIB_CHECK(std::all_of(coverage.reads.begin(), coverage.reads.end(), [](uint8_t mark) { return mark == 0; }));
+    XSFLIB_CHECK(coverage.dmas.empty());
+
+    // The room for the stub is the size of the ready stub: less than the empty plan's stub takes.
+    const uint32_t size = uint32_t(set->stub.code.size());
+    XSFLIB_REQUIRE(size < gsf::rip::StubSize(plan));
+    XSFLIB_CHECK(!gsf::rip::StubInImage(agblib::agb::kMaxRomSize - size, driver, plan));
+    XSFLIB_CHECK(gsf::rip::StubInImage(agblib::agb::kMaxRomSize - size, PlanDriver(plan), plan));
+    XSFLIB_CHECK(gsf::rip::StubInImage(agblib::agb::kMaxRomSize - size + 4, driver, plan));
+}
+
 void TestPlaceStubInPadding()
 {
     // A full 32 MiB image puts the stub in the padding at its end. One with too little padding has no room.
@@ -115,12 +219,12 @@ void TestPlaceStubInPadding()
 
     std::string error;
 
-    const std::optional<SetImage> set = gsf::rip::PlaceStub(rom, SmallPlan(), 0, error);
+    const std::optional<SetImage> set = PlacePlan(rom, SmallPlan(), 0, error);
 
     // A constant that equals an address in the stub takes a word of the pool of its own, wherever the stub goes.
     StubPlan shared = SmallPlan();
     shared.start.push_back(Operation::Call(0x08000201, {{kRomBase + 0x1FFF004}, {kRomBase + 0x1FFF008}}));
-    const std::optional<SetImage> placed = gsf::rip::PlaceStub(rom, shared, 0, error);
+    const std::optional<SetImage> placed = PlacePlan(rom, shared, 0, error);
 
     // An image that ends in data puts the stub in its longest run of 0x00 or 0xFF. A longer run of another value isn't
     // padding.
@@ -129,17 +233,17 @@ void TestPlaceStubInPadding()
     std::fill(data.begin() + 0x1000000, data.begin() + 0x1100000, 0x22);
     std::fill(data.begin() + 0x1800000, data.begin() + 0x1800800, 0xFF);
     std::fill(data.end() - 3, data.end(), 0xFF);
-    const std::optional<SetImage> inside = gsf::rip::PlaceStub(data, SmallPlan(), 0, error);
+    const std::optional<SetImage> inside = PlacePlan(data, SmallPlan(), 0, error);
 
     // The longest run is too short for the stub.
     std::fill(data.begin() + 0x100001, data.begin() + 0x101000, 0x11);
     std::fill(data.begin() + 0x1800000, data.begin() + 0x1800800, 0x11);
     std::fill(data.begin() + 0x1800000, data.begin() + 0x1800020, 0xFF);
-    const std::optional<SetImage> none = gsf::rip::PlaceStub(data, SmallPlan(), 0, error);
+    const std::optional<SetImage> none = PlacePlan(data, SmallPlan(), 0, error);
 
     XSFLIB_REQUIRE(set.has_value());
     XSFLIB_CHECK(set->stub.address == kRomBase + 0x1FFF004);
-    XSFLIB_CHECK(gsf::rip::StubInImage(rom.size(), SmallPlan()));
+    XSFLIB_CHECK(SmallStubInImage(rom.size()));
     XSFLIB_CHECK(set->image.size() == agblib::agb::kMaxRomSize);
     XSFLIB_CHECK(set->stub.code.size() == gsf::rip::StubSize(SmallPlan()));
     XSFLIB_REQUIRE(placed.has_value());
@@ -169,7 +273,7 @@ void TestTrim()
 {
     const std::vector<uint8_t> rom(0x400, 0x77);
     std::string error;
-    std::optional<SetImage> set = gsf::rip::PlaceStub(rom, SmallPlan(), 0, error);
+    std::optional<SetImage> set = PlacePlan(rom, SmallPlan(), 0, error);
     XSFLIB_REQUIRE(set.has_value());
     std::vector<uint8_t> reads(0x300);
     reads[0x200] = 1;
@@ -194,7 +298,7 @@ void TestCheckReplacedBytes()
     std::vector<uint8_t> rom(agblib::agb::kMaxRomSize, 0xFF);
     rom[0x1000] = 0x11;
     std::string error;
-    const std::optional<SetImage> set = gsf::rip::PlaceStub(rom, SmallPlan(), 0, error);
+    const std::optional<SetImage> set = PlacePlan(rom, SmallPlan(), 0, error);
     XSFLIB_REQUIRE(set.has_value());
 
     // A run that read the padding where the stub went.
@@ -225,7 +329,7 @@ void TestSetFiles()
 {
     const std::vector<uint8_t> rom(0x200, 0x33);
     std::string error;
-    const std::optional<SetImage> set = gsf::rip::PlaceStub(rom, SmallPlan(), 0, error);
+    const std::optional<SetImage> set = PlacePlan(rom, SmallPlan(), 0, error);
     XSFLIB_REQUIRE(set.has_value());
     xsflib::psf::Tags tags;
     tags["title"] = "Song 9";
@@ -316,7 +420,7 @@ void TestTimedDmas()
 
     // The trim has to keep each first transfer whole.
     std::string error;
-    const std::optional<SetImage> set = gsf::rip::PlaceStub(image, SmallPlan(), 0, error);
+    const std::optional<SetImage> set = PlacePlan(image, SmallPlan(), 0, error);
     XSFLIB_REQUIRE(set.has_value());
     std::vector<uint8_t> reads(0x400);
     std::fill_n(reads.begin() + 0x100, 16, uint8_t{1});
@@ -488,6 +592,7 @@ int main()
 {
     TestPlaceStubAfterImage();
     TestMiniOfLargeImage();
+    TestReadyStub();
     TestPlaceStubInPadding();
     TestCoverageFrames();
     TestTrim();

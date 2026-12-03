@@ -7,6 +7,9 @@
 // and those that the main loop calls after each vertical blank. After a number of passes of the main loop, it can make
 // other calls once, such as the stop of a song.
 //
+// A game that the stub only boots gets a second kind of stub (BootPlan). It does the work of the entry code of the
+// game, and puts a hook in the loader that the game unpacks. The game then runs by itself.
+//
 // The code of the stub follows the ARM Architecture Reference Manual and the description of the GBA BIOS in GBATEK. The
 // BIOS calls the interrupt handler of the stub through the word at 0x03007FFC. The handler acknowledges each interrupt
 // in IF and in the BIOS flags at 0x03007FF8. VBlankIntrWait waits on those flags.
@@ -15,6 +18,7 @@
 
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace gsf::rip
@@ -137,12 +141,62 @@ struct StubPlan
     uint32_t game_handler = 0;
 };
 
+// The value that a register has when the stub jumps to the code of the game.
+struct RegisterValue
+{
+    int reg = 0;
+    uint32_t value = 0;
+};
+
+// Bytes that go to `address` in the work memory.
+struct MemoryPatch
+{
+    uint32_t address = 0;
+    std::vector<uint8_t> bytes;
+};
+
+// The registers that a boot plan sets.
+constexpr int kFirstPlanRegister = 4;
+constexpr int kLastPlanRegister = 11;
+
+// What a stub that boots a game does. The stub sets up the stacks with the interrupts on, as the entry code of the game
+// does. It unpacks the loader of the game, replaces words of the loader, sets the registers and jumps to the loader.
+// The loader reaches the hook of the stub one or more times. Each time, the hook writes the patches, then the bytes of
+// the song, and goes back to the code of the game. It keeps every register and the flags, except those that
+// `exit_instruction` loads.
+struct BootPlan
+{
+    // The loader, packed for the BIOS call LZ77UnCompReadNormalWrite8bit, and the address that it's unpacked to and
+    // that the stub jumps to, in ARM state. r0 and r1 then have these two values.
+    uint32_t loader_source = 0;
+    uint32_t loader = 0;
+
+    // The registers at the jump, from kFirstPlanRegister to kLastPlanRegister.
+    std::vector<RegisterValue> registers;
+
+    // The words of the unpacked loader that the stub replaces, and the word that gets the address of the hook.
+    std::vector<std::pair<uint32_t, uint32_t>> loader_words;
+    uint32_t hook_word = 0;
+
+    // The end of the hook, one of the two. `exit_instruction` is the instruction of the loader that the replaced words
+    // take the place of. It loads r9, r10 and the pc, and the hook uses r9 and r10. With `continuation`, the hook saves
+    // r9 and r10 on the stack, and jumps to that address in ARM state.
+    uint32_t exit_instruction = 0;
+    uint32_t continuation = 0;
+
+    // What the hook writes: the patches, then each byte of the song's record in `songs` at the address in `song_bytes`.
+    // Every record has as many bytes as `song_bytes` has addresses.
+    std::vector<MemoryPatch> patches;
+    std::vector<std::vector<uint8_t>> songs;
+    std::vector<uint32_t> song_bytes;
+};
+
 // A stub assembled at its address. A stub with an operation marked `later_start` has a power-on word after its literal
 // pool, before its tables.
 struct Stub
 {
     uint32_t address = 0;  // the first instruction of the stub: the target of the first word of the cartridge
-    uint32_t loop = 0;     // the first instruction of the main loop: the wait for the next interrupt
+    uint32_t loop = 0;     // the first instruction of the main loop, the wait for the next interrupt, or 0 without one
     uint32_t power_on = 0; // the address of the power-on word, or 0 for a stub without one
     std::vector<uint8_t> code;
 };
@@ -158,6 +212,10 @@ uint32_t StubSize(const StubPlan& plan);
 
 // Assembles `plan` at `address`, a multiple of 4. The stub reads the song's number at kSongAddress.
 Stub BuildStub(const StubPlan& plan, uint32_t address);
+
+// Assembles the stub for `plan` at `address`, a multiple of 4. The stub has no main loop. It reads the song's number at
+// kSongAddress. Its size is the same at every address. Throws std::logic_error for a plan that a stub can't follow.
+Stub BuildBootStub(const BootPlan& plan, uint32_t address);
 
 // The ARM branch in the first word of the cartridge: from `from` to `to`.
 uint32_t BranchWord(uint32_t from, uint32_t to);

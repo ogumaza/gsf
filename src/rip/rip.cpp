@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -84,10 +85,44 @@ bool Kept(const SetImage& set, const std::vector<uint8_t>& reads, size_t offset)
            (offset < reads.size() && reads[offset]);
 }
 
+// The stub of a set to place: its size, the same at every address, and its code at an address.
+struct StubSource
+{
+    uint32_t size = 0;
+    std::function<Stub(uint32_t address)> build;
+};
+
+// The ready stub of `driver`, or else the stub for `plan`.
+StubSource SourceOf(const Driver& driver, const StubPlan& plan)
+{
+    if (const std::optional<Stub> ready = driver.ReadyStub(kRomBase))
+    {
+        const auto build = [&driver](uint32_t address)
+        {
+            return driver.ReadyStub(address).value();
+        };
+
+        return {uint32_t(ready->code.size()), build};
+    }
+
+    const auto build = [&plan](uint32_t address)
+    {
+        return BuildStub(plan, address);
+    };
+
+    return {StubSize(plan), build};
+}
+
+// Whether a stub of `stub_size` bytes goes inside an image of `size` bytes: no room is left after it in the 32 MiB.
+bool GoesInImage(size_t size, uint32_t stub_size)
+{
+    return ntdlib::AlignUp(size, 4) + stub_size > kMaxRomSize;
+}
+
 } // namespace
 
-std::optional<SetImage> PlaceStub(const std::vector<uint8_t>& rom, const StubPlan& plan, uint32_t first_song,
-                                  std::string& error)
+std::optional<SetImage> PlaceStub(const std::vector<uint8_t>& rom, const Driver& driver, const StubPlan& plan,
+                                  uint32_t first_song, std::string& error)
 {
     if (rom.size() < kHeaderSize)
     {
@@ -101,18 +136,19 @@ std::optional<SetImage> PlaceStub(const std::vector<uint8_t>& rom, const StubPla
         return std::nullopt;
     }
 
+    const StubSource source = SourceOf(driver, plan);
+
     // The stub goes after the image where there's room. It then replaces no byte of the game.
-    const uint32_t size = StubSize(plan);
     const size_t end = ntdlib::AlignUp(rom.size(), 4);
     std::optional<uint32_t> offset;
     size_t room_end = kMaxRomSize;
-    if (!StubInImage(rom.size(), plan))
+    if (!GoesInImage(rom.size(), source.size))
     {
         offset = uint32_t(end);
     }
     else
     {
-        offset = PaddingRoom(rom, size);
+        offset = PaddingRoom(rom, source.size);
         room_end = rom.size();
     }
 
@@ -123,10 +159,10 @@ std::optional<SetImage> PlaceStub(const std::vector<uint8_t>& rom, const StubPla
     }
 
     SetImage set;
-    set.stub = BuildStub(plan, kRomBase + *offset);
+    set.stub = source.build(kRomBase + *offset);
     if (*offset + set.stub.code.size() > room_end)
     {
-        throw std::logic_error("the stub at its place is larger than StubSize() gave");
+        throw std::logic_error("the stub at its place is larger than its size at the start of the cartridge");
     }
 
     set.image = rom;
@@ -149,9 +185,9 @@ std::optional<std::string> SongNumberError(uint32_t song)
            ", the highest number a mini can store";
 }
 
-bool StubInImage(size_t size, const StubPlan& plan)
+bool StubInImage(size_t size, const Driver& driver, const StubPlan& plan)
 {
-    return ntdlib::AlignUp(size, 4) + StubSize(plan) > kMaxRomSize;
+    return GoesInImage(size, SourceOf(driver, plan).size);
 }
 
 uint64_t CoverageFrames(const std::optional<xsflib::rip::Timing>& timing, double margin_seconds)

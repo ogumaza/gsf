@@ -41,6 +41,17 @@ struct GameTags
 void AddSongsUnusedLast(GameTags& tags, int first, int end, const std::string& kind,
                         const std::function<bool(int song)>& used);
 
+// What shows the start of a song in a set whose stub has no main loop: bytes that the memory of the console contains
+// once the sound driver has run its first tick of the song.
+struct StartMark
+{
+    uint32_t address = 0;
+    std::vector<uint8_t> bytes;
+
+    // The frames from the boot to the first tick, as a run of a set in an accurate emulator gave them.
+    uint32_t frames = 0;
+};
+
 class Driver
 {
 public:
@@ -67,6 +78,11 @@ public:
     // them. A driver overrides it where its sound effects take another call. A rip of the music alone then keeps the
     // music stub.
     virtual StubPlan PlanWithEffects() const;
+
+    // The stub at `address`, a multiple of 4, of a driver whose stub doesn't come from a plan: a stub that boots the
+    // game (BuildBootStub()). It has the same size at every address, and starts the sound effects too. Plan() is then
+    // empty: the model's runs of it read nothing. The default is none: the stub is BuildStub()'s, from a plan.
+    virtual std::optional<Stub> ReadyStub(uint32_t address) const;
 
     // Sets up a run of the plan on the model, for a driver whose model run requires more than the plan, such as a
     // stand-in for a routine that reads the position of a DMA. CoverSong() calls it after the start of the plan has
@@ -95,6 +111,10 @@ public:
     // The song's length and fade, or nothing when the length can't be worked out. `silent` is set for a song that makes
     // no sound.
     virtual std::optional<xsflib::rip::Timing> SongTiming(int song) const = 0;
+
+    // The start of song `song`, the time that SongTiming() counts from, for a driver with a ready stub. The default is
+    // none: the song starts where the stub enters its main loop.
+    virtual std::optional<StartMark> MarkOfStart(int song) const;
 };
 
 // A driver whose agblib detection gives an info with `songs`, `log` and `warnings`. The songs are numbered by their
@@ -267,6 +287,7 @@ std::unique_ptr<Driver> FindWebfoot(const agblib::agb::Rom& rom, std::string& er
 std::unique_ptr<Driver> FindFrontlineMod(const agblib::agb::Rom& rom, std::string& error);
 std::unique_ptr<Driver> FindFrontlineXm(const agblib::agb::Rom& rom, std::string& error);
 std::unique_ptr<Driver> FindEngineSoftware(const agblib::agb::Rom& rom, std::string& error);
+std::unique_ptr<Driver> FindClassicNes(const agblib::agb::Rom& rom, std::string& error);
 
 // am3's movie player: the sound of a game's movies. FindDriver() doesn't search for it: it plays a part of a game in
 // the table of games with a driver for each part.

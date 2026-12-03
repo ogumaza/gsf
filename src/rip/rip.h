@@ -32,20 +32,20 @@ struct SetImage
     Stub stub;
 };
 
-// Puts the stub for `plan` after the end of `rom`, or in its padding when the image fills the 32 MiB. The padding is
-// the run of the last byte value at the end of the image, or else the longest run of 0x00 or 0xFF. The library starts
-// song `first_song`. Its number goes at kSongAddress. Returns nothing and sets `error` when there's no room, or for a
-// song above kMaxSong.
-std::optional<SetImage> PlaceStub(const std::vector<uint8_t>& rom, const StubPlan& plan, uint32_t first_song,
-                                  std::string& error);
+// Puts the stub of `driver` after the end of `rom`, or in its padding when the image fills the 32 MiB. The stub is the
+// driver's ready stub, or else the stub for `plan`, a plan of the driver. The padding is the run of the last byte value
+// at the end of the image, or else the longest run of 0x00 or 0xFF. The library starts song `first_song`. Its number
+// goes at kSongAddress. Returns nothing and sets `error` when there's no room, or for a song above kMaxSong.
+std::optional<SetImage> PlaceStub(const std::vector<uint8_t>& rom, const Driver& driver, const StubPlan& plan,
+                                  uint32_t first_song, std::string& error);
 
 // The error for song `song` when a mini can't store its number: "song N is above M, the highest number a mini can
 // store". Returns nothing for a song up to kMaxSong.
 std::optional<std::string> SongNumberError(uint32_t song);
 
-// Whether PlaceStub() puts the stub for `plan` inside an image of `size` bytes: in its padding, when no room is left
+// Whether PlaceStub() puts the stub of `driver` inside an image of `size` bytes: in its padding, when no room is left
 // after it in the 32 MiB. The stub then replaces bytes of the image, and a rip has to check that the music reads none.
-bool StubInImage(size_t size, const StubPlan& plan);
+bool StubInImage(size_t size, const Driver& driver, const StubPlan& plan);
 
 // The frames that a song's coverage run plays: its length and fade, half its length more for a song that loops, and
 // `margin_seconds`. A song without a timing plays kUntimedSeconds.

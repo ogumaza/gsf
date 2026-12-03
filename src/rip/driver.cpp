@@ -32,6 +32,11 @@ StubPlan Driver::PlanWithEffects() const
     return Plan();
 }
 
+std::optional<Stub> Driver::ReadyStub(uint32_t) const
+{
+    return std::nullopt;
+}
+
 const GameTags* Driver::Tags() const
 {
     return nullptr;
@@ -51,6 +56,11 @@ bool Driver::KeepsTimedDmaReads() const
 }
 
 std::optional<long long> Driver::LastSoundMs(int) const
+{
+    return std::nullopt;
+}
+
+std::optional<StartMark> Driver::MarkOfStart(int) const
 {
     return std::nullopt;
 }
@@ -317,7 +327,7 @@ std::unique_ptr<Driver> FindDriver(const agblib::agb::Rom& rom, std::string& err
     error.clear();
     for (const Find find :
          {FindAlphaDream, FindLogikState, FindRd1, FindRd2, FindQuintet, FindMp2k, FindIte, FindBrownie, FindKonami,
-          FindWebfoot, FindFrontlineMod, FindFrontlineXm, FindEngineSoftware})
+          FindWebfoot, FindFrontlineMod, FindFrontlineXm, FindEngineSoftware, FindClassicNes})
     {
         std::unique_ptr<Driver> driver = find(rom, error);
         if (driver || !error.empty())
@@ -327,9 +337,9 @@ std::unique_ptr<Driver> FindDriver(const agblib::agb::Rom& rom, std::string& err
     }
 
     error =
-        "no sound driver that gsf rips found: AlphaDream's, Brownie Brown's, Engine Software's, Frontline Studios' "
-        "MOD or XM-like player, ITE Media's, Konami's, Logik State's, Nintendo R&D1's, Nintendo R&D2's, Quintet's, "
-        "Webfoot Technologies' or MP2K";
+        "no sound driver that gsf rips found: AlphaDream's, Brownie Brown's, the Classic NES Series emulator, Engine "
+        "Software's, Frontline Studios' MOD or XM-like player, ITE Media's, Konami's, Logik State's, Nintendo R&D1's, "
+        "Nintendo R&D2's, Quintet's, Webfoot Technologies' or MP2K";
     return nullptr;
 }
 

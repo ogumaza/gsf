@@ -5,6 +5,7 @@
 
 #include "rip/stub.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
@@ -51,6 +52,15 @@ constexpr uint32_t kThumbStored = kEwramBase + 0x11C;
 constexpr uint32_t kOnceIme = kEwramBase + 0x120;
 
 constexpr uint32_t kSong = 3;
+
+// The boot stub's tests: the loader of a game that the stub unpacks, the bytes that the hook writes, what the loader
+// records, and the two frames of words that the loader's exit loads.
+constexpr uint32_t kLoaderSource = kRomBase + 0x3C0;
+constexpr uint32_t kLoader = agblib::agb::kIwramBase + 0x7400;
+constexpr uint32_t kPatched = kEwramBase + 0x1001;
+constexpr uint32_t kOtherPatched = kEwramBase + 0x2000;
+constexpr uint32_t kAtLoader = kEwramBase + 0x130;
+constexpr uint32_t kExitFrames = kEwramBase + 0x180;
 
 // A routine at `address` that adds 1 to the word at `word`.
 std::vector<uint8_t> Counter(uint32_t address, uint32_t word)
@@ -473,6 +483,230 @@ void TestNoTimedOperations()
     XSFLIB_CHECK(gsf::rip::BuildStub(no_operations, kStubAddress).code == plain);
 }
 
+// A loader that a boot stub unpacks, as the test runs it.
+struct TestLoader
+{
+    std::vector<uint8_t> code;
+    uint32_t exit = 0;   // the instruction that leaves the loader
+    uint32_t word = 0;   // a word after its code
+    uint32_t second = 0; // where its first exit goes
+    uint32_t stop = 0;   // where its last exit goes
+};
+
+// The loader records r0, r1, r4, r9 and the stack pointer at kAtLoader, and leaves with `exit_instruction`. The code at
+// `second` clears the first patched byte, sets the flags of an equal comparison and goes to the exit again.
+TestLoader MakeLoader(uint32_t exit_instruction)
+{
+    ntdlib::arm::ArmAssembler a(kLoader);
+    const int exit = a.NewLabel();
+    const int second = a.NewLabel();
+    const int stop = a.NewLabel();
+    const int word = a.NewLabel();
+    a.LoadConstant(2, kAtLoader);
+    a.Str(0, 2);
+    a.Str(1, 2, 4);
+    a.Str(4, 2, 8);
+    a.Str(9, 2, 12);
+    a.Str(ntdlib::arm::kSp, 2, 16);
+    a.LoadConstant(5, kExitFrames);
+    a.Bind(exit);
+    a.Word(exit_instruction);
+    a.Bind(second);
+    a.LoadConstant(0, kPatched);
+    a.Mov(1, 0);
+    a.Strb(1, 0);
+    a.Cmp(1, 0);
+    a.B(exit);
+    a.Bind(stop);
+    a.B(stop);
+    a.Pool();
+    a.Bind(word);
+    a.Word(0);
+
+    TestLoader loader;
+    loader.exit = a.Address(exit);
+    loader.word = a.Address(word);
+    loader.second = a.Address(second);
+    loader.stop = a.Address(stop);
+    loader.code = a.Finish();
+    return loader;
+}
+
+// The plan of a boot stub without its loader words and the end of its hook. Song 3 has the bytes 0xAB, 0xCD and 0xEF.
+gsf::rip::BootPlan TestBootPlan()
+{
+    gsf::rip::BootPlan plan;
+    plan.loader_source = kLoaderSource;
+    plan.loader = kLoader;
+    plan.registers = {{4, 0x040000D4}, {9, 0x1F}, {10, 0x2A}};
+    plan.patches = {{kPatched, {0x11, 0x22, 0x33, 0x44}}, {kOtherPatched, {0x55}}};
+    plan.songs = {{1, 0, 0}, {2, 0, 0}, {3, 0, 0}, {0xAB, 0xCD, 0xEF}};
+    plan.song_bytes = {kPatched + 1, kPatched + 3, kOtherPatched + 5};
+
+    return plan;
+}
+
+// Runs `stub` on `system` up to the loader's stop. The BIOS call that unpacks the loader writes `loader` and changes
+// r0 and r1. Returns the arguments of the BIOS calls, with their numbers.
+std::vector<uint32_t> RunBoot(agblib::agb::System& system, const gsf::rip::Stub& stub, const TestLoader& loader)
+{
+    ntdlib::arm::Cpu& cpu = system.Cpu();
+    std::vector<uint32_t> calls;
+    const auto unpack = [&](ntdlib::arm::Cpu&, uint32_t comment)
+    {
+        calls.insert(calls.end(), {comment >> 16, cpu.Reg(0), cpu.Reg(1)});
+        for (size_t i = 0; i < loader.code.size(); i++)
+        {
+            system.Store(kLoader + uint32_t(i), 1, loader.code[i]);
+        }
+        cpu.SetReg(0, 0xDEAD);
+        cpu.SetReg(1, 0xBEEF);
+
+        return true;
+    };
+    cpu.SetSwiHandler(unpack);
+    cpu.Jump(stub.address, ntdlib::arm::Mode::kSystem);
+    cpu.SetStopAddress(loader.stop);
+    XSFLIB_CHECK(cpu.Run(1'000'000) == ntdlib::arm::StopReason::kStopAddress);
+
+    return calls;
+}
+
+// Checks what a boot stub of TestBootPlan() leaves: the registers and the stacks at the loader, and the bytes that the
+// hook wrote.
+void CheckBoot(agblib::agb::System& system, const std::vector<uint32_t>& calls)
+{
+    XSFLIB_CHECK(calls == (std::vector<uint32_t>{0x11, kLoaderSource, kLoader}));
+    XSFLIB_CHECK(system.Load(kAtLoader, 4) == kLoaderSource && system.Load(kAtLoader + 4, 4) == kLoader);
+    XSFLIB_CHECK(system.Load(kAtLoader + 8, 4) == 0x040000D4 && system.Load(kAtLoader + 12, 4) == 0x1F);
+    XSFLIB_CHECK(system.Load(kAtLoader + 16, 4) == gsf::rip::kSystemStack);
+
+    XSFLIB_CHECK(system.Load(kPatched, 1) == 0x11 && system.Load(kPatched + 1, 1) == 0xAB);
+    XSFLIB_CHECK(system.Load(kPatched + 2, 1) == 0x33 && system.Load(kPatched + 3, 1) == 0xCD);
+    XSFLIB_CHECK(system.Load(kPatched - 1, 1) == 0 && system.Load(kPatched + 4, 1) == 0);
+    XSFLIB_CHECK(system.Load(kOtherPatched, 4) == 0x55 && system.Load(kOtherPatched + 5, 1) == 0xEF);
+    XSFLIB_CHECK(system.Load(kOtherPatched + 6, 1) == 0);
+
+    // System mode, with the interrupts on in the CPSR, and the stacks of the other modes.
+    ntdlib::arm::Cpu& cpu = system.Cpu();
+    XSFLIB_CHECK((cpu.Cpsr() & 0xFF) == 0x1F);
+    cpu.SetCpsr(0x12);
+    XSFLIB_CHECK(cpu.Reg(ntdlib::arm::kSp) == gsf::rip::kIrqStack);
+    cpu.SetCpsr(0x13);
+    XSFLIB_CHECK(cpu.Reg(ntdlib::arm::kSp) == gsf::rip::kSupervisorStack);
+    cpu.SetCpsr(0x1F);
+}
+
+// A hook that replaces the loader's exit instruction runs at each exit, and ends with that instruction.
+void TestBootStubExit()
+{
+    constexpr uint32_t kExit = 0xE8B58600; // ldm r5!, {r9, r10, pc}
+    const TestLoader loader = MakeLoader(kExit);
+    gsf::rip::BootPlan plan = TestBootPlan();
+    plan.exit_instruction = kExit;
+    plan.loader_words = {{loader.exit, 0xE59FF000 | (loader.word - (loader.exit + 8))}}; // ldr pc, the word
+    plan.hook_word = loader.word;
+    const gsf::rip::Stub stub = gsf::rip::BuildBootStub(plan, kStubAddress);
+    const agblib::agb::Rom rom = RomWithStub(TestImage(), stub);
+    agblib::agb::System system(rom);
+    const uint32_t frames[] = {1, 2, loader.second, 0x99, 0xAA, loader.stop};
+    for (uint32_t i = 0; i < 6; i++)
+    {
+        system.Store(kExitFrames + 4 * i, 4, frames[i]);
+    }
+
+    const std::vector<uint32_t> calls = RunBoot(system, stub, loader);
+    const uint32_t flags = system.Cpu().Cpsr() & 0xF0000000;
+
+    CheckBoot(system, calls);
+    XSFLIB_CHECK(flags == 0x60000000); // the comparison's Z and C
+    XSFLIB_CHECK(system.Cpu().Reg(9) == 0x99 && system.Cpu().Reg(10) == 0xAA);
+    XSFLIB_CHECK(system.Cpu().Reg(5) == kExitFrames + 24);
+    XSFLIB_CHECK(system.Cpu().Reg(ntdlib::arm::kSp) == gsf::rip::kSystemStack);
+    XSFLIB_CHECK(stub.address == kStubAddress && stub.loop == 0 && stub.power_on == 0);
+    XSFLIB_CHECK(gsf::rip::BuildBootStub(plan, kRomBase + 0x1FFF000).code.size() == stub.code.size());
+}
+
+// A hook that a word of the loader leads to saves r9 and r10, and goes to the address that the word had.
+void TestBootStubContinuation()
+{
+    TestLoader loader = MakeLoader(0);
+    loader = MakeLoader(0xE59FF000 | (loader.word - (loader.exit + 8))); // ldr pc, the word
+    gsf::rip::BootPlan plan = TestBootPlan();
+    plan.continuation = loader.stop;
+    plan.hook_word = loader.word;
+    const gsf::rip::Stub stub = gsf::rip::BuildBootStub(plan, kStubAddress);
+    const agblib::agb::Rom rom = RomWithStub(TestImage(), stub);
+    agblib::agb::System system(rom);
+
+    const std::vector<uint32_t> calls = RunBoot(system, stub, loader);
+
+    CheckBoot(system, calls);
+    XSFLIB_CHECK(system.Cpu().Reg(9) == 0x1F && system.Cpu().Reg(10) == 0x2A);
+    XSFLIB_CHECK(system.Cpu().Reg(4) == 0x040000D4);
+    XSFLIB_CHECK(system.Cpu().Reg(ntdlib::arm::kSp) == gsf::rip::kSystemStack);
+}
+
+// The record of a song can have more bytes than a word.
+void TestBootStubLongRecord()
+{
+    const TestLoader loader = MakeLoader(0);
+    gsf::rip::BootPlan plan = TestBootPlan();
+    plan.continuation = loader.stop;
+    plan.hook_word = loader.word;
+    plan.songs = {
+        {1, 2, 3, 4, 5, 6}, {7, 8, 9, 10, 11, 12}, {13, 14, 15, 16, 17, 18}, {0xAB, 0xCD, 0xEF, 0x12, 0x34, 0x56}};
+    plan.song_bytes.insert(plan.song_bytes.end(), {kOtherPatched + 8, kOtherPatched + 9, kOtherPatched + 11});
+    const gsf::rip::Stub stub = gsf::rip::BuildBootStub(plan, kStubAddress);
+    const TestLoader jumps = MakeLoader(0xE59FF000 | (loader.word - (loader.exit + 8))); // ldr pc, the word
+    const agblib::agb::Rom rom = RomWithStub(TestImage(), stub);
+    agblib::agb::System system(rom);
+
+    const std::vector<uint32_t> calls = RunBoot(system, stub, jumps);
+
+    CheckBoot(system, calls);
+    XSFLIB_CHECK(system.Load(kOtherPatched + 8, 4) == 0x56003412 && system.Load(kOtherPatched + 12, 4) == 0);
+    XSFLIB_CHECK(system.Cpu().Reg(9) == 0x1F && system.Cpu().Reg(10) == 0x2A);
+}
+
+// Whether BuildBootStub() refuses `plan`.
+bool Refused(const gsf::rip::BootPlan& plan)
+{
+    try
+    {
+        gsf::rip::BuildBootStub(plan, kStubAddress);
+    }
+    catch (const std::logic_error&)
+    {
+        return true;
+    }
+
+    return false;
+}
+
+// A plan requires one end of its hook, records with a byte for each address and registers from r4 to r11.
+void TestBootPlanErrors()
+{
+    gsf::rip::BootPlan plan = TestBootPlan();
+    XSFLIB_CHECK(Refused(plan));
+    plan.continuation = kLoader;
+    XSFLIB_CHECK(!Refused(plan));
+    plan.exit_instruction = 0xE8B58600;
+    XSFLIB_CHECK(Refused(plan));
+    plan.exit_instruction = 0;
+
+    gsf::rip::BootPlan bytes = plan;
+    bytes.song_bytes.push_back(kPatched);
+    XSFLIB_CHECK(Refused(bytes));
+
+    for (const int reg : {1, 3, 12, 13})
+    {
+        gsf::rip::BootPlan registers = plan;
+        registers.registers = {{reg, 0}};
+        XSFLIB_CHECK(Refused(registers));
+    }
+}
+
 void TestBranchWord()
 {
     XSFLIB_CHECK(gsf::rip::BranchWord(kRomBase, kRomBase + 0xC0) == 0xEA00002E);
@@ -493,6 +727,10 @@ int main()
     TestOnce();
     TestTimedOperations();
     TestNoTimedOperations();
+    TestBootStubExit();
+    TestBootStubContinuation();
+    TestBootStubLongRecord();
+    TestBootPlanErrors();
     TestBranchWord();
 
     return xsflib::testing::Summary("stub");

@@ -84,6 +84,24 @@ players built on mGBA play the sets.
   starts as the staff roll starts it and stops where the game stops it, after 4:59.544 in the US release and 5:00.013 in
   the Japanese one. The stream goes on for about 2 s after that, and neither the game nor the set plays the rest. "Known
   gaps" below covers the last 5 s of the song and the European release.
+- The NES emulator of the Classic NES Series: The Legend of Zelda and Zelda II: The Adventure of Link, the US releases,
+  and the Japanese games of the Famicom Mini series, Zelda no Densetsu 1 and Link no Bouken. The cartridge contains a
+  NES game and an emulator that plays it. Link no Bouken is the game of the Famicom Disk System: its cartridge contains
+  the disk and the Disk System's BIOS, and recordings that play in place of the Disk System's sound channel. The set
+  runs the same emulator, and the sound code of the NES game plays one song with nothing else of the game. Each sound
+  that the game's sound code plays as a list of notes is a song: the music and the short tunes. A tune plays alone, like
+  an effect. With `--effects`, the samples, the noise and the tones without such a list are ripped too. Zelda II's sound
+  code plays other music in the towns, the palaces, the Great Palace and the ending, and the set has the songs of each.
+  In Link no Bouken the music of each place is in a file of the disk, and the song loads the file first. The Legend of
+  Zelda's emulator sometimes takes longer than a frame, in most runs about once in 1,500 frames. The music then stands
+  still for 1/60 s, in the game and in the set, but not at the same points. In mGBA 0.11.0, the sets of Zelda II lose no
+  frame. The game loses none either, but for three while the ending of Link no Bouken loads its screen. Where two notes
+  sound together, their phases differ from one start of a song to the next, in the game too. In mGBA 0.11.0, two starts
+  of the overworld's music of The Legend of Zelda in the US release differ by 0.1 dB in the median stretch of 50 ms and
+  by up to 7 dB in a few of them, and the set differs from the game by about as much. Two starts of Zelda II's title
+  music in the US release differ by more than 3 dB in 45 to 82 of 1,898 stretches, and the set differs from the game by
+  that much in 46 to 86. The start of Link no Bouken's title music plays on the Disk System's sound channel alone, and
+  its first recording starts 10 ms later in the set than in the game.
 - MP2K, the sound driver of Nintendo's SDK, which most GBA games use. Each entry of the song table is a song, and it
   plays as the driver starts it. Where a game's code sets a song up before it starts it, with another number of
   channels, a reverb or a volume, the set does the same. Golden Sun: The Lost Age has Camelot's version of the driver
@@ -131,12 +149,17 @@ game's start-up code makes to set up the sound driver, and starts the song whose
 the driver as the game does: the routines that the game's interrupt handler calls, and those that its main loop calls
 after each vertical blank. With Webfoot Technologies' driver, the stub installs the game's interrupt handler instead of
 writing one: the driver's handler returns through registers that only the game's handler sets, and lets the next
-interrupt in while it mixes. Each mini contains the song's number: two bytes at 0x080000BE, in the reserved bytes at the
-end of the cartridge's header.
+interrupt in while it mixes. With the Classic NES Series, the stub runs the start-up code of the game and the whole
+emulator. Once the game's loader has unpacked the NES game, the stub writes over a few places of it in memory: they
+start the song, and call the NES game's sound code once a frame in place of the game. In a game of the Disk System, the
+places are on the copy of the disk, and the song's files come from the disk through the BIOS first. Each mini contains
+the song's number: two bytes at 0x080000BE, in the reserved bytes at the end of the cartridge's header.
 
 The length of each song comes from its commands, as agblib's conversions read them: two passes of the loop, to the
 millisecond, and a fade of 7 s, or the end of the song, to the millisecond, and a fade of 1 s for its last notes to die
-away. A song that makes no sound, with no notes or only notes at a level of 0, gets no mini.
+away. A song that makes no sound, with no notes or only notes at a level of 0, gets no mini. In the Classic NES Series,
+the NES game's sound code runs until its state repeats or the song ends, one frame after another. The length has no time
+for the frames that the emulator loses.
 
 Each song then plays on a model of the console that runs the game's sound driver. The run records every byte of the
 cartridge that the song reads. It lasts for the length and fade of the song, half the length more for a song that
@@ -157,6 +180,8 @@ The other bytes are zeros, which compress to almost nothing. Some drivers keep m
 - Frontline Studios' XM-like player: the whole of each instrument that a song read part of, the player's code and its
   tables of periods, steps and waves.
 - The stream player of Kingdom Hearts: Chain of Memories: the player's code, the whole stream and the rate table.
+- The Classic NES Series: the whole of the game, without the padding after it. For Link no Bouken, that includes all
+  the recordings of the Disk System's sound channel.
 
 The model runs no interrupts, timers or sound DMA between the driver's calls, and its PSG channels never stop on
 their own. On the console, those can come in another order and make the driver read bytes that the model's runs
@@ -203,9 +228,10 @@ Options:
 
 You need Git, CMake 3.20 or later, and C and C++20 compilers. gsf builds on four libraries, which the repository
 includes as submodules in `externals/`: xsflib for the PSF container and the frame of the rip tool, agblib for the Game
-Boy Advance's code and the sound drivers, ntdlib for the ARM interpreter that agblib uses and the ARM assembler that
-writes the stub, and seqlib for the names of the files and agblib's work on songs. Clone with `git clone --recursive`, or run
-`git submodule update --init` in a clone. zlib is downloaded and built along with gsf when it isn't installed.
+Boy Advance's code and the sound drivers, ntdlib for the ARM and 6502 interpreters that agblib uses and the ARM
+assembler that writes the stub, and seqlib for the names of the files and agblib's work on songs. Clone with
+`git clone --recursive`, or run `git submodule update --init` in a clone. zlib is downloaded and built along with gsf
+when it isn't installed.
 
 - **Windows:** Visual Studio 2022 or later with the "Desktop development with C++" workload and its "C++ Clang tools for
   Windows" component. The workload includes CMake. The component adds clang-cl. Configure with
@@ -232,7 +258,13 @@ select clang-cl. On Windows, use the commands above.
 - The length of a song comes from its commands, not from the sound. A song that ends gets a second after its last
   command for its notes to die away. Where a note rings on for longer, the fade cuts it.
 - The length tags count from the song's start, not from its first sound. A player that skips the silence at the start
-  of a file plays a song's loop or end that much later.
+  of a file plays a song's loop or end that much later. In the Classic NES Series, the tags count from the first frame
+  that plays the song, 0.3 to 0.8 s after the console starts. A player that doesn't skip that silence plays the last 0.3
+  to 0.8 s of a song that ends in the fade after its length. A sound effect shorter than that silence plays wholly in
+  the fade, at a lower level. foo_input_gsf 3.0.23 skips the silence at its default settings.
+- Three sound effects of Zelda II and four of Link no Bouken end up to 0.1 s before or after their length. The game's
+  emulator runs the envelopes, the length counters and the linear counter of the NES's sound unit at other rates than
+  the NES. The lengths follow the NES.
 - A song plays as its commands give it. What a game's code changes while a song plays, such as a fade or a track
   that it mutes, stays out.
 - Aero the Acro-Bat's sets play at different levels in different players. The game switches the sound off and on
