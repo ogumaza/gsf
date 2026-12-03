@@ -78,6 +78,12 @@ players built on mGBA play the sets.
   sound of each movie is a song, numbered as the game numbers its movies, 1 to 5. A song starts as the game's movie
   mode starts the movie, with no key to skip it, and its sound starts about 0.1 s in, after the movie's open. The game's
   music is MP2K's (below).
+- The stream player of Kingdom Hearts: Chain of Memories: its ending song, in the US and Japanese releases. The US
+  release contains the English version of the song, and the Japanese release the Japanese one. Rip both releases to get
+  both. The song is one stream of mono samples at 21,024 Hz, and the game's code decodes it from the cartridge. The song
+  starts as the staff roll starts it and stops where the game stops it, after 4:59.544 in the US release and 5:00.013 in
+  the Japanese one. The stream goes on for about 2 s after that, and neither the game nor the set plays the rest. "Known
+  gaps" below covers the last 5 s of the song and the European release.
 - MP2K, the sound driver of Nintendo's SDK, which most GBA games use. Each entry of the song table is a song, and it
   plays as the driver starts it. Where a game's code sets a song up before it starts it, with another number of
   channels, a reverb or a volume, the set does the same. Golden Sun: The Lost Age has Camelot's version of the driver
@@ -89,8 +95,8 @@ MP2K plays the menus and Four Swords. `gsfrip` rips a set for each. The cartridg
 contains three programs, the menu and the two games, each with a copy of Webfoot Technologies' driver and a song table.
 `gsfrip` rips a set for each: `Menu`, `Buu's Fury` and `GT Transformation`. Their songs are numbered through the three
 song tables, as `--list` shows: the menu has song 0, Buu's Fury songs 1 to 53 and GT Transformation songs 54 to 78.
-Kingdom Hearts: Chain of Memories plays its music on MP2K and its movies' sound on am3's movie player. `gsfrip` rips a
-set for each: `Music` and `Movies`.
+Kingdom Hearts: Chain of Memories plays its music on MP2K, its movies' sound on am3's movie player and its ending song
+on its stream player. `gsfrip` rips a set for each: `Music`, `Movies` and, from the US and Japanese releases, `Ending`.
 
 A game with another driver gets "no sound driver that gsf rips found".
 
@@ -150,6 +156,7 @@ The other bytes are zeros, which compress to almost nothing. Some drivers keep m
   the whole table of periods.
 - Frontline Studios' XM-like player: the whole of each instrument that a song read part of, the player's code and its
   tables of periods, steps and waves.
+- The stream player of Kingdom Hearts: Chain of Memories: the player's code, the whole stream and the rate table.
 
 The model runs no interrupts, timers or sound DMA between the driver's calls, and its PSG channels never stop on
 their own. On the console, those can come in another order and make the driver read bytes that the model's runs
@@ -232,6 +239,12 @@ select clang-cl. On Windows, use the commands above.
   after it sets up its driver, and the stub does the same. mGBA 0.11 then plays the Direct Sound channels at half
   volume. foo_input_gsf 3.0.23 doesn't halve them and plays these sets louder. In each player, a set plays at the
   level that the game itself plays at in that player.
+- Kingdom Hearts: Chain of Memories' ending song differs from the game in its last 5 s, at about -40 dBFS. The game
+  repeats some blocks of the stream there, and the set doesn't. On the whole, the game is about 1 dB louder there. Of 102
+  windows of 50 ms in the US release, 47 are within 1 dB, 41 are 1 to 3 dB off and 14 are 3 to 5.7 dB off. Of 112 in the
+  Japanese release, 50 are within 1 dB, 26 are 1 to 3 dB off and 36 are 3 to 7.1 dB off. mGBA 0.11 plays both sides.
+- `gsfrip` rips no ending song from the European release of Kingdom Hearts: Chain of Memories, and says so. It rips the
+  music and the movies.
 
 ## Layout
 

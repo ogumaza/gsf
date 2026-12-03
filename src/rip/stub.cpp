@@ -312,6 +312,11 @@ void WriteInterruptHandler(ArmAssembler& a, OperationWriter& writer, const StubP
 
 } // namespace
 
+bool HasTimedOperations(const StubPlan& plan)
+{
+    return plan.timed.passes != 0 && !plan.timed.operations.empty();
+}
+
 Value SongTable(std::vector<uint32_t> table)
 {
     Value value;
@@ -428,10 +433,28 @@ Stub BuildStub(const StubPlan& plan, uint32_t address)
     a.SetControl(kModeSystem);
     writer.Write(plan.once);
 
+    const bool timed = HasTimedOperations(plan);
+    if (timed)
+    {
+        a.LoadConstant(kR0, plan.timed.passes);
+        a.Push(Bit(kR0));
+    }
+
     // The main loop: a wait for the next vertical blank, or for any interrupt without one, then the frame's work.
     a.Bind(loop);
     a.Swi(plan.interrupts & kIrqVblank ? kVblankIntrWait : kHalt);
     writer.Write(plan.frame);
+    if (timed)
+    {
+        // The passes that are left. The pass that takes the last one runs the operations, and the word then stays 0.
+        a.Ldr(kR0, kSp);
+        a.Sub(kR0, kR0, 0, true);
+        a.B(loop, Condition::kEq);
+        a.Sub(kR0, kR0, 1, true);
+        a.Str(kR0, kSp);
+        a.B(loop, Condition::kNe);
+        writer.Write(plan.timed.operations);
+    }
     a.B(loop);
 
     if (plan.game_handler == 0)

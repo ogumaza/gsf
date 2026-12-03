@@ -4,7 +4,8 @@
 // to it. The stub sets up the stacks and the interrupt handler. It makes the calls of the start-up code that set up the
 // sound driver, and starts the song whose number the mini stores. It then runs the driver as the game does: the
 // routines that the interrupt handler of the game calls, any routine that the game runs once with the interrupts on,
-// and those that the main loop calls after each vertical blank.
+// and those that the main loop calls after each vertical blank. After a number of passes of the main loop, it can make
+// other calls once, such as the stop of a song.
 //
 // The code of the stub follows the ARM Architecture Reference Manual and the description of the GBA BIOS in GBATEK. The
 // BIOS calls the interrupt handler of the stub through the word at 0x03007FFC. The handler acknowledges each interrupt
@@ -97,6 +98,14 @@ struct InterruptHandler
     double per_frame = 1.0;
 };
 
+// What the main loop runs once, at the end of one of its passes: the stop of a song that the game's code stops after a
+// time.
+struct TimedOperations
+{
+    uint32_t passes = 0; // the pass, counted from 1. 0 runs nothing
+    std::vector<Operation> operations;
+};
+
 // What a driver's stub does, in the game's order.
 struct StubPlan
 {
@@ -116,6 +125,9 @@ struct StubPlan
 
     // What the main loop runs after each vertical blank.
     std::vector<Operation> frame;
+
+    // What the main loop runs once, after `frame`. The stub counts the passes in a word on its stack.
+    TimedOperations timed;
 
     // The interrupt handler of the game, or 0 for the handler of the stub. With a handler of the game, the stub stores
     // it at kIrqHandler in place of the stub handler. `start` then sets up what the handler of the game calls.
@@ -137,6 +149,9 @@ struct Stub
 
 // The value of the power-on word as ripped: a start of the game's first music.
 constexpr uint32_t kPowerOnFirstMusic = 1;
+
+// Whether `plan` has timed operations to run.
+bool HasTimedOperations(const StubPlan& plan);
 
 // The bytes of the stub for `plan`: the room to find for it.
 uint32_t StubSize(const StubPlan& plan);

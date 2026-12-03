@@ -27,6 +27,7 @@
 #include "agblib/am3/movie.h"
 
 #include "rip/driver.h"
+#include "rip/drivers/chain_of_memories.h"
 
 namespace gsf::rip
 {
@@ -38,9 +39,6 @@ namespace am3 = agblib::am3;
 // How far after the highest routine that the stub or play calls the player's code reaches: its helpers of arithmetic
 // and its copies, which end 0x1B90 bytes after it in Kingdom Hearts: Chain of Memories.
 constexpr uint32_t kCodeTail = 0x2000;
-
-// SOUNDBIAS: the BIOS's level, 0x200, with the rate that the tick sets, 8 bits at 65,536 Hz (bit 14).
-constexpr uint32_t kSoundBias = 0x4200;
 
 // The time that the stub's open of a movie and its close after the last frame add to the movie's length. In mGBA, the
 // sound of each of Kingdom Hearts: Chain of Memories' movies starts at the stub's frame 6 or 7, and stops 2 frames
@@ -84,8 +82,7 @@ public:
         movies.insert(movies.end(), game.movies.begin(), game.movies.end());
 
         StubPlan plan;
-        plan.start.push_back(Operation::Store(agblib::agb::kRegSoundBias, {kSoundBias}, 2));
-        plan.start.push_back(Operation::Store(agblib::agb::kRegWaitCnt, {game.waitcnt}, 2));
+        plan.start = ChainOfMemoriesSetUp(game.waitcnt);
         for (const am3::Heap& heap : game.heaps)
         {
             plan.start.push_back(Operation::Call(heap.init, {{heap.start}, {heap.size}}));

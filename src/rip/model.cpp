@@ -95,6 +95,10 @@ void ModelRun::Frame()
 
     Run(plan_.frame);
     frames_++;
+    if (HasTimedOperations(plan_) && frames_ == plan_.timed.passes)
+    {
+        Run(plan_.timed.operations);
+    }
 }
 
 uint64_t ModelRun::Frames() const

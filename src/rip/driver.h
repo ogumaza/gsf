@@ -246,6 +246,12 @@ struct FoundDriver
 // FindDriver() does, or when a driver of such a game can't be read.
 std::vector<FoundDriver> FindDrivers(const agblib::agb::Rom& rom, std::string& error);
 
+// The names of the sets of the game with the game code `code`. Returns none for a game without a driver for each part.
+std::vector<std::string> SetsOfGame(std::string_view code);
+
+// What a rip of the game with the game code `code` leaves out, as a sentence for the log, or an empty string.
+std::string NoteOfGame(std::string_view code);
+
 // The search of each driver that FindDriver() makes. Each returns null and leaves `error` empty when the game shows no
 // sign of the driver.
 std::unique_ptr<Driver> FindAlphaDream(const agblib::agb::Rom& rom, std::string& error);
@@ -265,6 +271,9 @@ std::unique_ptr<Driver> FindEngineSoftware(const agblib::agb::Rom& rom, std::str
 // am3's movie player: the sound of a game's movies. FindDriver() doesn't search for it: it plays a part of a game in
 // the table of games with a driver for each part.
 std::unique_ptr<Driver> FindAm3(const agblib::agb::Rom& rom, std::string& error);
+
+// The stream player of Kingdom Hearts: Chain of Memories: the ending song. It plays a part of a game in the table too.
+std::unique_ptr<Driver> FindChainOfMemoriesStream(const agblib::agb::Rom& rom, std::string& error);
 
 // Webfoot Technologies' driver in a cartridge with several programs, each with a copy of the driver and a song table:
 // the driver of song table `part`, in address order.

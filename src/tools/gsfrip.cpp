@@ -54,8 +54,8 @@ constexpr char kUsage[] =
     "\n"
     "Drivers: AlphaDream's, Brownie Brown's, Engine Software's, Frontline Studios' MOD and XM-like\n"
     "players, ITE Media's, Konami's, Logik State's, Nintendo R&D1's, Nintendo R&D2's, Quintet's,\n"
-    "Webfoot Technologies' and MP2K, and am3's movie player for the movies of Kingdom Hearts: Chain\n"
-    "of Memories.\n"
+    "Webfoot Technologies' and MP2K, am3's movie player for the movies of Kingdom Hearts: Chain of\n"
+    "Memories, and the game's stream player for its ending song.\n"
     "\n"
     "options:\n"
     "  -o, --output DIR     put the rips in DIR\n"
@@ -508,6 +508,11 @@ int RipInput(const std::string& input, const Options& o, xsflib::cli::FileNameRe
     {
         std::fprintf(stderr, "error: %s: %s\n", input.c_str(), error.c_str());
         return 1;
+    }
+
+    if (const std::string note = gsf::rip::NoteOfGame(rom.GameCode()); !note.empty())
+    {
+        std::fprintf(stderr, "%s: %s\n", input.c_str(), note.c_str());
     }
 
     // The jobs of each set. --list lists each set's songs in their place.

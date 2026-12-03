@@ -249,11 +249,13 @@ struct PartSet
 // Past & Four Swords plays A Link to the Past with Nintendo R&D2's driver, and its menus and Four Swords with MP2K. The
 // cartridge of Dragon Ball Z: Buu's Fury and Dragon Ball GT: Transformation contains three programs: the menu and the
 // two games. Each has a copy of Webfoot Technologies' driver and a song table. Kingdom Hearts: Chain of Memories plays
-// its music with MP2K, and its movies' sound with am3's movie player.
+// its music with MP2K, its movies' sound with am3's movie player and its ending song with its stream player. `note`
+// says what the rip of a release leaves out.
 struct PartsOfGame
 {
     std::string_view code;
     std::vector<PartSet> sets;
+    const char* note = "";
 };
 
 const std::vector<PartsOfGame>& GamesWithParts()
@@ -264,14 +266,51 @@ const std::vector<PartsOfGame>& GamesWithParts()
          {{.name = "Menu", .find_part = FindWebfootPart, .part = 0},
           {.name = "Buu's Fury", .find_part = FindWebfootPart, .part = 1},
           {.name = "GT Transformation", .find_part = FindWebfootPart, .part = 2}}},
-        {"B8CE", {{FindMp2k, "Music"}, {FindAm3, "Movies"}}},
-        {"B8CP", {{FindMp2k, "Music"}, {FindAm3, "Movies"}}},
-        {"B8CJ", {{FindMp2k, "Music"}, {FindAm3, "Movies"}}},
+        {"B8CE", {{FindMp2k, "Music"}, {FindAm3, "Movies"}, {FindChainOfMemoriesStream, "Ending"}}},
+        {"B8CP",
+         {{FindMp2k, "Music"}, {FindAm3, "Movies"}},
+         "the ending song of this release isn't ripped. gsfrip rips it from the US and Japanese releases."},
+        {"B8CJ", {{FindMp2k, "Music"}, {FindAm3, "Movies"}, {FindChainOfMemoriesStream, "Ending"}}},
     };
     return kGames;
 }
 
+// The game in the table with the game code `code`, or null.
+const PartsOfGame* PartsOf(std::string_view code)
+{
+    for (const PartsOfGame& game : GamesWithParts())
+    {
+        if (game.code == code)
+        {
+            return &game;
+        }
+    }
+
+    return nullptr;
+}
+
 } // namespace
+
+std::vector<std::string> SetsOfGame(std::string_view code)
+{
+    std::vector<std::string> names;
+    if (const PartsOfGame* game = PartsOf(code))
+    {
+        for (const PartSet& set : game->sets)
+        {
+            names.push_back(set.name);
+        }
+    }
+
+    return names;
+}
+
+std::string NoteOfGame(std::string_view code)
+{
+    const PartsOfGame* game = PartsOf(code);
+
+    return game ? game->note : "";
+}
 
 std::unique_ptr<Driver> FindDriver(const agblib::agb::Rom& rom, std::string& error)
 {
@@ -297,15 +336,9 @@ std::unique_ptr<Driver> FindDriver(const agblib::agb::Rom& rom, std::string& err
 std::vector<FoundDriver> FindDrivers(const agblib::agb::Rom& rom, std::string& error)
 {
     std::vector<FoundDriver> drivers;
-    const std::string code = rom.GameCode();
-    for (const PartsOfGame& game : GamesWithParts())
+    if (const PartsOfGame* game = PartsOf(rom.GameCode()))
     {
-        if (game.code != code)
-        {
-            continue;
-        }
-
-        for (const PartSet& set : game.sets)
+        for (const PartSet& set : game->sets)
         {
             error.clear();
             std::unique_ptr<Driver> driver = set.find ? set.find(rom, error) : set.find_part(rom, set.part, error);

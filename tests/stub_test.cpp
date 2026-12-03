@@ -414,6 +414,65 @@ void TestOnce()
                                         kCountVblank, kCountTimer, kCountTimer, kCountTimer, kCountFrame}));
 }
 
+// The timed operations run once, at the end of the pass that the plan names, in the stub and in the model.
+void TestTimedOperations()
+{
+    StubPlan plan = TestPlan();
+    plan.timed = {3, {Operation::Call(kCountTimer), Operation::Call(kRecord, {{9}, {2}})}};
+    const gsf::rip::Stub stub = gsf::rip::BuildStub(plan, kStubAddress);
+    const agblib::agb::Rom rom = RomWithStub(TestImage(), stub);
+    agblib::agb::System system(rom);
+    ntdlib::arm::Cpu& cpu = system.Cpu();
+    XSFLIB_CHECK(RunStart(system, stub) == ntdlib::arm::StopReason::kStopAddress);
+
+    // Each call of VBlankIntrWait starts a pass. At the start of passes 1 to 3, the operations haven't run. At the
+    // start of pass 4, they have, and they don't run again.
+    std::vector<uint32_t> counts;
+    std::vector<uint32_t> records;
+    system.on_swi = [&](uint32_t)
+    {
+        counts.push_back(system.Load(kTimers, 4));
+        records.push_back(system.Load(kRecorded, 4));
+        if (counts.size() == 8)
+        {
+            cpu.Stop();
+        }
+
+        return true;
+    };
+    cpu.SetStopAddress(0xFFFFFFFF);
+
+    XSFLIB_CHECK(cpu.Run(1'000'000) == ntdlib::arm::StopReason::kStopped);
+    XSFLIB_CHECK(counts == (std::vector<uint32_t>{0, 0, 0, 1, 1, 1, 1, 1}));
+    XSFLIB_CHECK(records == (std::vector<uint32_t>{5, 5, 5, 9, 9, 9, 9, 9}));
+    XSFLIB_CHECK(system.Load(kFrames, 4) == 7);
+
+    gsf::rip::ModelRun run(rom, plan, kSong, nullptr);
+    for (int i = 0; i < 2; i++)
+    {
+        run.Frame();
+    }
+    XSFLIB_CHECK(run.Gba().Load(kRecorded, 4) == 5);
+    run.Frame();
+    XSFLIB_CHECK(run.Gba().Load(kRecorded, 4) == 9);
+    run.Gba().Store(kRecorded, 4, 7);
+    run.Frame();
+    XSFLIB_CHECK(run.Gba().Load(kRecorded, 4) == 7);
+}
+
+// A plan without timed operations to run assembles to the same stub as a plan without any.
+void TestNoTimedOperations()
+{
+    const std::vector<uint8_t> plain = gsf::rip::BuildStub(TestPlan(), kStubAddress).code;
+    StubPlan no_pass = TestPlan();
+    no_pass.timed = {0, {Operation::Call(kCountTimer)}};
+    StubPlan no_operations = TestPlan();
+    no_operations.timed.passes = 3;
+
+    XSFLIB_CHECK(gsf::rip::BuildStub(no_pass, kStubAddress).code == plain);
+    XSFLIB_CHECK(gsf::rip::BuildStub(no_operations, kStubAddress).code == plain);
+}
+
 void TestBranchWord()
 {
     XSFLIB_CHECK(gsf::rip::BranchWord(kRomBase, kRomBase + 0xC0) == 0xEA00002E);
@@ -432,6 +491,8 @@ int main()
     TestGameHandler();
     TestLaterStart();
     TestOnce();
+    TestTimedOperations();
+    TestNoTimedOperations();
     TestBranchWord();
 
     return xsflib::testing::Summary("stub");

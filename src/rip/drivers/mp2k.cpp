@@ -18,6 +18,8 @@
 // frame, the main loop copies the DMA counter for SoundMain, and calls the per-frame routine, SoundMain and the output
 // stage of the mixer. A profile of each game gives the routines of the module.
 
+#include "rip/drivers/mp2k.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -334,21 +336,46 @@ private:
 
 } // namespace
 
-std::unique_ptr<Driver> FindMp2k(const agblib::agb::Rom& rom, std::string& error)
+std::optional<Mp2kDetection> DetectMp2k(const agblib::agb::Rom& rom, std::string& error)
 {
-    mp2k::DriverInfo info;
-    if (!mp2k::DetectDriver(rom, mp2k::DriverOverrides{}, info, error))
+    Mp2kDetection found;
+    if (!mp2k::DetectDriver(rom, mp2k::DriverOverrides{}, found.info, error))
     {
-        return nullptr;
+        return std::nullopt;
     }
 
-    mp2k::GameRoutines routines;
-    if (!mp2k::FindGameRoutines(rom, info, routines, error))
+    if (!mp2k::FindGameRoutines(rom, found.info, found.routines, error))
     {
         error = "MP2K: " + error;
+        return std::nullopt;
+    }
+
+    return found;
+}
+
+std::optional<uint32_t> Mp2kSoundInfo(const agblib::agb::Rom& rom, const Mp2kDetection& mp2k, std::string& error)
+{
+    try
+    {
+        return mp2k::GameDriver(rom, mp2k.info, mp2k.routines).SoundInfo();
+    }
+    catch (const std::runtime_error& e)
+    {
+        error = std::string("MP2K: ") + e.what();
+        return std::nullopt;
+    }
+}
+
+std::unique_ptr<Driver> FindMp2k(const agblib::agb::Rom& rom, std::string& error)
+{
+    std::optional<Mp2kDetection> found = DetectMp2k(rom, error);
+    if (!found)
+    {
         return nullptr;
     }
 
+    mp2k::DriverInfo& info = found->info;
+    const mp2k::GameRoutines& routines = found->routines;
     info.log.push_back("routines: init " + agblib::agb::Hex(routines.init) + ", m4aSoundVSync " +
                        agblib::agb::Hex(routines.vsync) + ", SoundMain " + agblib::agb::Hex(routines.main));
 
@@ -363,17 +390,14 @@ std::unique_ptr<Driver> FindMp2k(const agblib::agb::Rom& rom, std::string& error
             return nullptr;
         }
 
-        // The init stores the address of the SoundInfo. That address gives the DMA counter that the main loop copies.
-        try
+        // The address of the SoundInfo gives the DMA counter that the main loop copies.
+        const std::optional<uint32_t> address = Mp2kSoundInfo(rom, *found, error);
+        if (!address)
         {
-            sound_info = mp2k::GameDriver(rom, info, routines).SoundInfo();
-        }
-        catch (const std::runtime_error& e)
-        {
-            error = std::string("MP2K: ") + e.what();
             return nullptr;
         }
 
+        sound_info = *address;
         info.log.push_back("Camelot's sound module: init " + agblib::agb::Hex(camelot->init) + ", play " +
                            agblib::agb::Hex(camelot->play) + ", frame " + agblib::agb::Hex(camelot->frame));
     }
