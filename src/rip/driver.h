@@ -269,9 +269,6 @@ std::vector<FoundDriver> FindDrivers(const agblib::agb::Rom& rom, std::string& e
 // The names of the sets of the game with the game code `code`. Returns none for a game without a driver for each part.
 std::vector<std::string> SetsOfGame(std::string_view code);
 
-// What a rip of the game with the game code `code` leaves out, as a sentence for the log, or an empty string.
-std::string NoteOfGame(std::string_view code);
-
 // The search of each driver that FindDriver() makes. Each returns null and leaves `error` empty when the game shows no
 // sign of the driver.
 std::unique_ptr<Driver> FindAlphaDream(const agblib::agb::Rom& rom, std::string& error);

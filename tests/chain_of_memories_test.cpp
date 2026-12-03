@@ -128,13 +128,9 @@ void TestReleases()
 {
     const std::vector<std::string> sets = {"Music", "Movies", "Ending"};
     XSFLIB_CHECK(gsf::rip::SetsOfGame("B8CE") == sets);
+    XSFLIB_CHECK(gsf::rip::SetsOfGame("B8CP") == sets);
     XSFLIB_CHECK(gsf::rip::SetsOfGame("B8CJ") == sets);
-    XSFLIB_CHECK(gsf::rip::NoteOfGame("B8CE").empty() && gsf::rip::NoteOfGame("B8CJ").empty());
-
-    // The European release has no ending song, and its rip says so.
-    XSFLIB_CHECK(gsf::rip::SetsOfGame("B8CP") == (std::vector<std::string>{"Music", "Movies"}));
-    XSFLIB_CHECK(gsf::rip::NoteOfGame("B8CP").find("ending song") != std::string::npos);
-    XSFLIB_CHECK(gsf::rip::SetsOfGame("ZZZE").empty() && gsf::rip::NoteOfGame("ZZZE").empty());
+    XSFLIB_CHECK(gsf::rip::SetsOfGame("ZZZE").empty());
 }
 
 } // namespace

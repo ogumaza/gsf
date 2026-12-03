@@ -78,12 +78,13 @@ players built on mGBA play the sets.
   sound of each movie is a song, numbered as the game numbers its movies, 1 to 5. A song starts as the game's movie
   mode starts the movie, with no key to skip it, and its sound starts about 0.1 s in, after the movie's open. The game's
   music is MP2K's (below).
-- The stream player of Kingdom Hearts: Chain of Memories: its ending song, in the US and Japanese releases. The US
-  release contains the English version of the song, and the Japanese release the Japanese one. Rip both releases to get
-  both. The song is one stream of mono samples at 21,024 Hz, and the game's code decodes it from the cartridge. The song
-  starts as the staff roll starts it and stops where the game stops it, after 4:59.544 in the US release and 5:00.013 in
-  the Japanese one. The stream goes on for about 2 s after that, and neither the game nor the set plays the rest. "Known
-  gaps" below covers the last 5 s of the song and the European release.
+- The stream player of Kingdom Hearts: Chain of Memories: its ending song, in the US, European and Japanese releases.
+  The US and European releases contain the English version of the song, and the Japanese release the Japanese one. Rip
+  one of the first two and the Japanese release to get both. The European release plays the same song in each of its
+  five languages. The song is one stream of mono samples at 21,024 Hz, and the game's code decodes it from the
+  cartridge. The song starts as the staff roll starts it and stops where the game stops it, after 4:59.544 in the US
+  release, 4:59.577 in the European one and 5:00.013 in the Japanese one. The stream goes on for about 2 s after that,
+  and neither the game nor the set plays the rest. "Known gaps" below covers the last 5 s of the song.
 - The NES emulator of the Classic NES Series: The Legend of Zelda and Zelda II: The Adventure of Link, the US releases,
   and the Japanese games of the Famicom Mini series, Zelda no Densetsu 1 and Link no Bouken. The cartridge contains a
   NES game and an emulator that plays it. Link no Bouken is the game of the Famicom Disk System: its cartridge contains
@@ -114,7 +115,7 @@ contains three programs, the menu and the two games, each with a copy of Webfoot
 `gsfrip` rips a set for each: `Menu`, `Buu's Fury` and `GT Transformation`. Their songs are numbered through the three
 song tables, as `--list` shows: the menu has song 0, Buu's Fury songs 1 to 53 and GT Transformation songs 54 to 78.
 Kingdom Hearts: Chain of Memories plays its music on MP2K, its movies' sound on am3's movie player and its ending song
-on its stream player. `gsfrip` rips a set for each: `Music`, `Movies` and, from the US and Japanese releases, `Ending`.
+on its stream player. `gsfrip` rips a set for each: `Music`, `Movies` and `Ending`.
 
 A game with another driver gets "no sound driver that gsf rips found".
 
@@ -273,10 +274,9 @@ select clang-cl. On Windows, use the commands above.
   level that the game itself plays at in that player.
 - Kingdom Hearts: Chain of Memories' ending song differs from the game in its last 5 s, at about -40 dBFS. The game
   repeats some blocks of the stream there, and the set doesn't. On the whole, the game is about 1 dB louder there. Of 102
-  windows of 50 ms in the US release, 47 are within 1 dB, 41 are 1 to 3 dB off and 14 are 3 to 5.7 dB off. Of 112 in the
-  Japanese release, 50 are within 1 dB, 26 are 1 to 3 dB off and 36 are 3 to 7.1 dB off. mGBA 0.11 plays both sides.
-- `gsfrip` rips no ending song from the European release of Kingdom Hearts: Chain of Memories, and says so. It rips the
-  music and the movies.
+  windows of 50 ms in the US release, 47 are within 1 dB, 41 are 1 to 3 dB off and 14 are 3 to 5.7 dB off. Of 103 in the
+  European release, 57 are within 1 dB, 37 are 1 to 3 dB off and 9 are 3 to 5.2 dB off. Of 112 in the Japanese release,
+  50 are within 1 dB, 26 are 1 to 3 dB off and 36 are 3 to 7.1 dB off. mGBA 0.11 plays both sides.
 
 ## Layout
 

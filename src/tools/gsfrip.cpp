@@ -511,11 +511,6 @@ int RipInput(const std::string& input, const Options& o, xsflib::cli::FileNameRe
         return 1;
     }
 
-    if (const std::string note = gsf::rip::NoteOfGame(rom.GameCode()); !note.empty())
-    {
-        std::fprintf(stderr, "%s: %s\n", input.c_str(), note.c_str());
-    }
-
     // The jobs of each set. --list lists each set's songs in their place.
     std::vector<std::vector<Job>> jobs;
     bool any = false;

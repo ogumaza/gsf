@@ -259,13 +259,11 @@ struct PartSet
 // Past & Four Swords plays A Link to the Past with Nintendo R&D2's driver, and its menus and Four Swords with MP2K. The
 // cartridge of Dragon Ball Z: Buu's Fury and Dragon Ball GT: Transformation contains three programs: the menu and the
 // two games. Each has a copy of Webfoot Technologies' driver and a song table. Kingdom Hearts: Chain of Memories plays
-// its music with MP2K, its movies' sound with am3's movie player and its ending song with its stream player. `note`
-// says what the rip of a release leaves out.
+// its music with MP2K, its movies' sound with am3's movie player and its ending song with its stream player.
 struct PartsOfGame
 {
     std::string_view code;
     std::vector<PartSet> sets;
-    const char* note = "";
 };
 
 const std::vector<PartsOfGame>& GamesWithParts()
@@ -277,9 +275,7 @@ const std::vector<PartsOfGame>& GamesWithParts()
           {.name = "Buu's Fury", .find_part = FindWebfootPart, .part = 1},
           {.name = "GT Transformation", .find_part = FindWebfootPart, .part = 2}}},
         {"B8CE", {{FindMp2k, "Music"}, {FindAm3, "Movies"}, {FindChainOfMemoriesStream, "Ending"}}},
-        {"B8CP",
-         {{FindMp2k, "Music"}, {FindAm3, "Movies"}},
-         "the ending song of this release isn't ripped. gsfrip rips it from the US and Japanese releases."},
+        {"B8CP", {{FindMp2k, "Music"}, {FindAm3, "Movies"}, {FindChainOfMemoriesStream, "Ending"}}},
         {"B8CJ", {{FindMp2k, "Music"}, {FindAm3, "Movies"}, {FindChainOfMemoriesStream, "Ending"}}},
     };
     return kGames;
@@ -313,13 +309,6 @@ std::vector<std::string> SetsOfGame(std::string_view code)
     }
 
     return names;
-}
-
-std::string NoteOfGame(std::string_view code)
-{
-    const PartsOfGame* game = PartsOf(code);
-
-    return game ? game->note : "";
 }
 
 std::unique_ptr<Driver> FindDriver(const agblib::agb::Rom& rom, std::string& error)
