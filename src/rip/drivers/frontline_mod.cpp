@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include "agblib/agb/game_steps.h"
 #include "agblib/agb/gba.h"
 #include "agblib/agb/rom.h"
 #include "agblib/frontline_mod/driver.h"
@@ -33,6 +34,7 @@
 #include "agblib/sequence_export/frontline_mod/convert.h"
 
 #include "rip/driver.h"
+#include "rip/game_steps.h"
 
 namespace gsf::rip
 {
@@ -100,24 +102,26 @@ public:
 
     StubPlan Plan() const override
     {
-        std::vector<uint32_t> modules;
-        std::vector<uint32_t> orders;
-        std::vector<uint32_t> steps;
+        std::vector<std::vector<agblib::agb::GameStep>> starts;
         for (const frontline_mod::Song& song : info_.songs)
         {
-            modules.push_back(info_.modules[size_t(song.module)].address);
-            orders.push_back(song.order);
-            steps.push_back(uint32_t(song.step));
+            starts.push_back(
+                frontline_mod::StartSteps(info_, info_.modules[size_t(song.module)].address, song.order, song.step));
         }
 
         StubPlan plan;
         plan.start.push_back(Operation::Copy(info_.image_base + (info_.copy_start - kIwramBase), info_.copy_start,
                                              info_.copy_end - info_.copy_start));
-        for (const frontline_mod::GameCall& call : info_.init)
+        for (Operation& operation : StepOperations(info_.init))
         {
-            plan.start.push_back(Operation::Call(call.routine, Constants(call.arguments)));
+            plan.start.push_back(std::move(operation));
         }
-        plan.start.push_back(Operation::Call(info_.start, {SongTable(modules), SongTable(orders), SongTable(steps)}));
+
+        for (Operation& operation : SharedStartOperations(starts))
+        {
+            plan.start.push_back(std::move(operation));
+        }
+
         plan.handlers = {{kIrqVblank, {Operation::Call(frame_)}, 1.0}};
         return plan;
     }

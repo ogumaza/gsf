@@ -2,6 +2,7 @@
 
 #include "rip/stub.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -95,6 +96,15 @@ public:
                 Write(operation);
             }
         }
+    }
+
+    // Writes the operations of a fade. A value from a table by pass takes the word at the count of passes, which the
+    // word at the top of the stack holds.
+    void WriteFade(const std::vector<Operation>& operations)
+    {
+        fade_ = true;
+        Write(operations);
+        fade_ = false;
     }
 
     // Writes the power-on word, if an operation tests it. Returns its label, or nothing.
@@ -231,6 +241,21 @@ private:
     // rd = value. A load from a table uses r12. A call sets r12 to its routine after its arguments.
     void Load(int rd, const Value& value)
     {
+        if (!value.by_pass.empty())
+        {
+            if (!fade_)
+            {
+                throw std::logic_error("only an operation of a fade takes a value by pass");
+            }
+
+            const int label = a_.NewLabel();
+            tables_.emplace_back(label, value.by_pass);
+            a_.Ldr(kR12, kSp);
+            a_.LoadAddress(rd, label);
+            a_.LdrIndexed(rd, rd, kR12, 2);
+            return;
+        }
+
         if (!value.table.empty())
         {
             const int label = a_.NewLabel();
@@ -286,6 +311,7 @@ private:
     ArmAssembler& a_;
     std::vector<std::pair<int, std::vector<uint32_t>>> tables_;
     std::optional<int> power_on_; // the label of the power-on word, once an operation tests it
+    bool fade_ = false;           // whether the operations written are a fade's
 };
 
 // The interrupt handler that the BIOS calls in IRQ mode, with r0 to r3, r12 and lr saved. It acknowledges the
@@ -404,10 +430,46 @@ bool HasTimedOperations(const StubPlan& plan)
     return plan.timed.passes != 0 && !plan.timed.operations.empty();
 }
 
+uint32_t FadePasses(const StubPlan& plan)
+{
+    if (plan.fade.empty())
+    {
+        return 0;
+    }
+
+    size_t passes = 0;
+    for (const Operation& operation : plan.fade)
+    {
+        for (const Value& value : operation.values)
+        {
+            if (value.by_pass.empty())
+            {
+                continue;
+            }
+
+            if (passes != 0 && value.by_pass.size() != passes)
+            {
+                throw std::logic_error("the tables by pass of a fade have one length");
+            }
+
+            passes = value.by_pass.size();
+        }
+    }
+
+    return uint32_t(std::max<size_t>(passes, 1));
+}
+
 Value SongTable(std::vector<uint32_t> table)
 {
     Value value;
     value.table = std::move(table);
+    return value;
+}
+
+Value PassTable(std::vector<uint32_t> table)
+{
+    Value value;
+    value.by_pass = std::move(table);
     return value;
 }
 
@@ -520,6 +582,8 @@ Stub BuildStub(const StubPlan& plan, uint32_t address)
     a.SetControl(kModeSystem);
     writer.Write(plan.once);
 
+    // The words of the main loop on the stack: the passes that are left before the timed operations, then the count of
+    // passes of the fade on top.
     const bool timed = HasTimedOperations(plan);
     if (timed)
     {
@@ -527,18 +591,41 @@ Stub BuildStub(const StubPlan& plan, uint32_t address)
         a.Push(Bit(kR0));
     }
 
+    const uint32_t fade_passes = FadePasses(plan);
+    const int timed_word = fade_passes != 0 ? 4 : 0;
+    if (fade_passes != 0)
+    {
+        a.Mov(kR0, 0);
+        a.Push(Bit(kR0));
+    }
+
     // The main loop: a wait for the next vertical blank, or for any interrupt without one, then the frame's work.
     a.Bind(loop);
     a.Swi(plan.interrupts & kIrqVblank ? kVblankIntrWait : kHalt);
+    if (fade_passes != 0)
+    {
+        // The fade runs while its count of passes is under its passes, and the count then stays there.
+        const int faded = a.NewLabel();
+        a.Ldr(kR0, kSp);
+        a.LoadConstant(kR1, fade_passes);
+        a.CmpRegister(kR0, kR1);
+        a.B(faded, Condition::kCs);
+        writer.WriteFade(plan.fade);
+        a.Ldr(kR0, kSp);
+        a.Add(kR0, kR0, 1);
+        a.Str(kR0, kSp);
+        a.Bind(faded);
+    }
+
     writer.Write(plan.frame);
     if (timed)
     {
         // The passes that are left. The pass that takes the last one runs the operations, and the word then stays 0.
-        a.Ldr(kR0, kSp);
+        a.Ldr(kR0, kSp, timed_word);
         a.Sub(kR0, kR0, 0, true);
         a.B(loop, Condition::kEq);
         a.Sub(kR0, kR0, 1, true);
-        a.Str(kR0, kSp);
+        a.Str(kR0, kSp, timed_word);
         a.B(loop, Condition::kNe);
         writer.Write(plan.timed.operations);
     }

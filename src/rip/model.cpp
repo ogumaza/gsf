@@ -93,6 +93,11 @@ void ModelRun::Frame()
         }
     }
 
+    if (frames_ < FadePasses(plan_))
+    {
+        Run(plan_.fade);
+    }
+
     Run(plan_.frame);
     frames_++;
     if (HasTimedOperations(plan_) && frames_ == plan_.timed.passes)
@@ -203,6 +208,12 @@ void ModelRun::Run(const std::vector<Operation>& operations)
 
 uint32_t ModelRun::Resolve(const Value& value) const
 {
+    // The fade runs in passes up to the length of its tables by pass.
+    if (!value.by_pass.empty())
+    {
+        return value.by_pass.at(size_t(frames_));
+    }
+
     if (!value.table.empty())
     {
         return song_ < value.table.size() ? value.table[song_] : 0;

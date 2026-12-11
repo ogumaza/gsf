@@ -54,9 +54,9 @@ constexpr char kUsage[] =
     "\n"
     "Drivers: AlphaDream's, Brownie Brown's, Engine Software's, Frontline Studios' MOD and XM-like\n"
     "players, ITE Media's, Konami's, Logik State's, Nintendo R&D1's, Nintendo R&D2's, Quintet's,\n"
-    "Webfoot Technologies' and MP2K, am3's movie player for the movies of Kingdom Hearts: Chain of\n"
-    "Memories, the game's stream player for its ending song, and the NES emulator of The Legend of\n"
-    "Zelda and Zelda II in the Classic NES Series and Famicom Mini.\n"
+    "Shin'en's GAX Sound Engine, Webfoot Technologies' and MP2K, am3's movie player for the movies\n"
+    "of Kingdom Hearts: Chain of Memories, the game's stream player for its ending song, and the NES\n"
+    "emulator of The Legend of Zelda and Zelda II in the Classic NES Series and Famicom Mini.\n"
     "\n"
     "options:\n"
     "  -o, --output DIR     put the rips in DIR\n"
@@ -129,6 +129,7 @@ struct Job
     uint32_t index = 0;
     bool effect = false;
     std::string label;
+    std::string artist; // from the game's data, or empty
     std::optional<xsflib::rip::Timing> timing;
     std::optional<long long> last_sound_ms;
 };
@@ -143,6 +144,13 @@ std::string SongTitle(const gsf::rip::Driver& driver, int song)
     }
 
     return (driver.HasEffect(song) ? "Effect " : "Song ") + std::to_string(song);
+}
+
+// The song's artist from the game's tags, or empty.
+std::string SongArtist(const gsf::rip::Driver& driver, int song)
+{
+    const gsf::rip::GameTags* tags = driver.Tags();
+    return tags && size_t(song) < tags->artists.size() ? tags->artists[size_t(song)] : std::string();
 }
 
 // The jobs: the songs that --only picks, by "Song N" or by title, in the order that the game's tags give. Songs that
@@ -178,6 +186,7 @@ std::vector<Job> SongJobs(const gsf::rip::Driver& driver, const Options& o)
             job.song = uint32_t(song);
             job.effect = effect;
             job.label = label;
+            job.artist = SongArtist(driver, song);
             jobs.push_back(std::move(job));
         }
     }
@@ -250,9 +259,10 @@ int WriteSet(const gsf::rip::SetImage& set, const std::vector<Job>& jobs, const 
         return seqlib::SafeFileName(label);
     };
     settings.paths = &paths;
+    // A song's artist from the game's data goes in where --artist gives none.
     const auto build = [&library_name](const Job& job, const xsflib::psf::Tags& tags)
     {
-        return gsf::rip::MiniFile(job.song, *library_name, tags);
+        return gsf::rip::MiniFile(job.song, *library_name, gsf::rip::WithSongArtist(tags, job.artist));
     };
     if (xsflib::cli::WriteMinis(out_dir, out_names, minis, common, xsflib::rip::LengthFrom::kTrackStart, settings,
                                 build) < 0)

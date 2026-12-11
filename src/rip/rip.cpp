@@ -372,4 +372,14 @@ std::vector<uint8_t> MiniFile(uint32_t song, const std::string& library, xsflib:
     return WriteGsf(section, tags);
 }
 
+xsflib::psf::Tags WithSongArtist(xsflib::psf::Tags tags, const std::string& artist)
+{
+    if (!artist.empty() && !tags.contains("artist"))
+    {
+        tags["artist"] = artist;
+    }
+
+    return tags;
+}
+
 } // namespace gsf::rip

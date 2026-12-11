@@ -325,6 +325,24 @@ void TestCheckReplacedBytes()
     XSFLIB_CHECK(!gsf::rip::CheckReplacedBytes(*set, std::vector<uint8_t>(0xBF)));
 }
 
+void TestSongArtist()
+{
+    // A song's artist from the game's data goes into its mini's tags. An artist from the command line replaces it, and
+    // an empty one adds nothing.
+    xsflib::psf::Tags set_tags;
+    set_tags["game"] = "Game";
+    xsflib::psf::Tags command_line = set_tags;
+    command_line["artist"] = "Command Line";
+
+    const xsflib::psf::Tags from_game = gsf::rip::WithSongArtist(set_tags, "Composer");
+    const xsflib::psf::Tags replaced = gsf::rip::WithSongArtist(command_line, "Composer");
+    const xsflib::psf::Tags without = gsf::rip::WithSongArtist(set_tags, "");
+
+    XSFLIB_CHECK(from_game.size() == 2 && from_game.at("artist") == "Composer" && from_game.at("game") == "Game");
+    XSFLIB_CHECK(replaced == command_line);
+    XSFLIB_CHECK(without == set_tags);
+}
+
 void TestSetFiles()
 {
     const std::vector<uint8_t> rom(0x200, 0x33);
@@ -597,6 +615,7 @@ int main()
     TestCoverageFrames();
     TestTrim();
     TestCheckReplacedBytes();
+    TestSongArtist();
     TestSetFiles();
     TestTimedDmas();
     TestTimedDmaStarts();

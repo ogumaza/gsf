@@ -96,4 +96,8 @@ std::string ProductCode(const std::string& code);
 std::vector<uint8_t> LibraryFile(const SetImage& set, xsflib::psf::Tags tags);
 std::vector<uint8_t> MiniFile(uint32_t song, const std::string& library, xsflib::psf::Tags tags);
 
+// The tags of a song's mini: `tags`, with the artist that the game's data gives the song where `tags` has none. An
+// artist that the command line gives is in `tags`, and it replaces the game's. An empty `artist` adds nothing.
+xsflib::psf::Tags WithSongArtist(xsflib::psf::Tags tags, const std::string& artist);
+
 } // namespace gsf::rip

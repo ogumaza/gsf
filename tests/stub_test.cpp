@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "agblib/agb/rom.h"
@@ -149,6 +150,19 @@ agblib::agb::Rom RomWithStub(CartImage image, const gsf::rip::Stub& stub)
     return image.ToRom();
 }
 
+// The stub of `plan` in `image`, and a console with the cartridge.
+struct StubOnConsole
+{
+    explicit StubOnConsole(const StubPlan& plan, CartImage image = TestImage())
+        : stub(gsf::rip::BuildStub(plan, kStubAddress)), rom(RomWithStub(std::move(image), stub)), system(rom)
+    {
+    }
+
+    gsf::rip::Stub stub;
+    agblib::agb::Rom rom;
+    agblib::agb::System system;
+};
+
 // Runs the stub's start on `system`, in system mode, up to the main loop's wait.
 ntdlib::arm::StopReason RunStart(agblib::agb::System& system, const gsf::rip::Stub& stub)
 {
@@ -161,11 +175,10 @@ ntdlib::arm::StopReason RunStart(agblib::agb::System& system, const gsf::rip::St
 
 void TestStart()
 {
-    const gsf::rip::Stub stub = gsf::rip::BuildStub(TestPlan(), kStubAddress);
-    const agblib::agb::Rom rom = RomWithStub(TestImage(), stub);
-    agblib::agb::System system(rom);
+    StubOnConsole console(TestPlan());
+    agblib::agb::System& system = console.system;
 
-    const ntdlib::arm::StopReason reason = RunStart(system, stub);
+    const ntdlib::arm::StopReason reason = RunStart(system, console.stub);
 
     XSFLIB_CHECK(reason == ntdlib::arm::StopReason::kStopAddress);
 
@@ -180,7 +193,7 @@ void TestStart()
     // The handler is in place, and the interrupts are on: DISPSTAT's VBlank bit, IE, IME and the CPSR. SOUNDBIAS is
     // the BIOS's.
     const uint32_t handler = system.Load(gsf::rip::kIrqHandler, 4);
-    XSFLIB_CHECK(handler > stub.loop && handler < stub.address + stub.code.size());
+    XSFLIB_CHECK(handler > console.stub.loop && handler < console.stub.address + console.stub.code.size());
     XSFLIB_CHECK(system.Load(0x04000004, 2) == 0x0008);
     XSFLIB_CHECK(system.Load(0x04000200, 2) == 0x0011);
     XSFLIB_CHECK(system.Load(0x04000208, 2) == 1);
@@ -197,21 +210,19 @@ void TestSongHalfword()
     image.Put16(kRomBase + 0xC0, 0xFFFF);
     StubPlan plan;
     plan.start = {Operation::Call(kRecord, {{5}, {1, true}})};
-    const gsf::rip::Stub stub = gsf::rip::BuildStub(plan, kStubAddress);
-    const agblib::agb::Rom rom = RomWithStub(image, stub);
-    agblib::agb::System system(rom);
+    StubOnConsole console(plan, image);
+    agblib::agb::System& system = console.system;
 
-    XSFLIB_CHECK(RunStart(system, stub) == ntdlib::arm::StopReason::kStopAddress);
+    XSFLIB_CHECK(RunStart(system, console.stub) == ntdlib::arm::StopReason::kStopAddress);
     XSFLIB_CHECK(system.Load(kRecorded + 4, 4) == 1 + 0x1234);
 }
 
 void TestInterruptsAndLoop()
 {
-    const gsf::rip::Stub stub = gsf::rip::BuildStub(TestPlan(), kStubAddress);
-    const agblib::agb::Rom rom = RomWithStub(TestImage(), stub);
-    agblib::agb::System system(rom);
+    StubOnConsole console(TestPlan());
+    agblib::agb::System& system = console.system;
     ntdlib::arm::Cpu& cpu = system.Cpu();
-    RunStart(system, stub);
+    RunStart(system, console.stub);
 
     // The BIOS calls the handler in IRQ mode for a vertical blank and timer 1's interrupt, with timer 2's off in IE.
     system.Store(0x04000202, 2, 0x0031);
@@ -304,12 +315,11 @@ void TestGameHandler()
     plan.interrupts = gsf::rip::kIrqTimer1;
     plan.handlers = {{gsf::rip::kIrqTimer1, {Operation::Call(kCountTimer)}, 2.5}};
     plan.game_handler = kCountTimer;
-    const gsf::rip::Stub stub = gsf::rip::BuildStub(plan, kStubAddress);
-    const agblib::agb::Rom rom = RomWithStub(TestImage(), stub);
-    agblib::agb::System system(rom);
+    StubOnConsole console(plan);
+    agblib::agb::System& system = console.system;
     ntdlib::arm::Cpu& cpu = system.Cpu();
 
-    XSFLIB_CHECK(RunStart(system, stub) == ntdlib::arm::StopReason::kStopAddress);
+    XSFLIB_CHECK(RunStart(system, console.stub) == ntdlib::arm::StopReason::kStopAddress);
 
     // The start runs as with the stub's handler. The game's handler is in place, with timer 1's interrupt on in IE and
     // nothing in DISPSTAT.
@@ -323,7 +333,7 @@ void TestGameHandler()
     // The stub writes no handler. It's shorter than the same plan's stub with the stub's handler.
     StubPlan with_handler = plan;
     with_handler.game_handler = 0;
-    XSFLIB_CHECK(stub.code.size() < gsf::rip::BuildStub(with_handler, kStubAddress).code.size());
+    XSFLIB_CHECK(console.stub.code.size() < gsf::rip::BuildStub(with_handler, kStubAddress).code.size());
 
     // The main loop waits with Halt for any interrupt, then runs the frame's operations.
     std::vector<uint32_t> calls;
@@ -344,7 +354,7 @@ void TestGameHandler()
     XSFLIB_CHECK(system.Load(kFrames, 4) == 1);
 
     // The model's runs still call each handler's operations as often as its interrupt comes.
-    gsf::rip::ModelRun run(rom, plan, kSong, nullptr);
+    gsf::rip::ModelRun run(console.rom, plan, kSong, nullptr);
     run.Frame();
     run.Frame();
 
@@ -397,16 +407,15 @@ void TestOnce()
 {
     StubPlan plan = TestPlan();
     plan.once = {Operation::Call(kRecordIme), Operation::Call(kRecord, {{9}, {2}})};
-    const gsf::rip::Stub stub = gsf::rip::BuildStub(plan, kStubAddress);
-    const agblib::agb::Rom rom = RomWithStub(TestImage(), stub);
-    agblib::agb::System system(rom);
+    StubOnConsole console(plan);
+    agblib::agb::System& system = console.system;
 
-    XSFLIB_CHECK(RunStart(system, stub) == ntdlib::arm::StopReason::kStopAddress);
+    XSFLIB_CHECK(RunStart(system, console.stub) == ntdlib::arm::StopReason::kStopAddress);
     XSFLIB_CHECK(system.Load(kOnceIme, 2) == 1);
     XSFLIB_CHECK(system.Load(kRecorded, 4) == 9 && system.Load(kRecorded + 4, 4) == 2);
     XSFLIB_CHECK(system.Load(kThumbStored, 4) == 100 + kSong);
 
-    gsf::rip::ModelRun run(rom, plan, kSong, nullptr);
+    gsf::rip::ModelRun run(console.rom, plan, kSong, nullptr);
     std::vector<uint32_t> calls;
     run.on_call = [&](agblib::agb::System&, uint32_t routine)
     {
@@ -429,11 +438,10 @@ void TestTimedOperations()
 {
     StubPlan plan = TestPlan();
     plan.timed = {3, {Operation::Call(kCountTimer), Operation::Call(kRecord, {{9}, {2}})}};
-    const gsf::rip::Stub stub = gsf::rip::BuildStub(plan, kStubAddress);
-    const agblib::agb::Rom rom = RomWithStub(TestImage(), stub);
-    agblib::agb::System system(rom);
+    StubOnConsole console(plan);
+    agblib::agb::System& system = console.system;
     ntdlib::arm::Cpu& cpu = system.Cpu();
-    XSFLIB_CHECK(RunStart(system, stub) == ntdlib::arm::StopReason::kStopAddress);
+    XSFLIB_CHECK(RunStart(system, console.stub) == ntdlib::arm::StopReason::kStopAddress);
 
     // Each call of VBlankIntrWait starts a pass. At the start of passes 1 to 3, the operations haven't run. At the
     // start of pass 4, they have, and they don't run again.
@@ -457,7 +465,7 @@ void TestTimedOperations()
     XSFLIB_CHECK(records == (std::vector<uint32_t>{5, 5, 5, 9, 9, 9, 9, 9}));
     XSFLIB_CHECK(system.Load(kFrames, 4) == 7);
 
-    gsf::rip::ModelRun run(rom, plan, kSong, nullptr);
+    gsf::rip::ModelRun run(console.rom, plan, kSong, nullptr);
     for (int i = 0; i < 2; i++)
     {
         run.Frame();
@@ -481,6 +489,81 @@ void TestNoTimedOperations()
 
     XSFLIB_CHECK(gsf::rip::BuildStub(no_pass, kStubAddress).code == plain);
     XSFLIB_CHECK(gsf::rip::BuildStub(no_operations, kStubAddress).code == plain);
+}
+
+// The fade runs in the first passes, before the frame's work, with the words of its tables by pass, in the stub and in
+// the model. The timed operations still run at their pass, with the fade's count of passes on the stack.
+void TestFade()
+{
+    StubPlan plan = TestPlan();
+    plan.fade = {
+        Operation::Store(kEwramBase + 0x400, gsf::rip::PassTable({3, 5, 7}), 4),
+        Operation::Call(kRecord, {{1}, gsf::rip::PassTable({10, 20, 30})}),
+    };
+    plan.timed = {4, {Operation::Call(kCountTimer)}};
+    StubOnConsole console(plan);
+    agblib::agb::System& system = console.system;
+    ntdlib::arm::Cpu& cpu = system.Cpu();
+    XSFLIB_CHECK(RunStart(system, console.stub) == ntdlib::arm::StopReason::kStopAddress);
+
+    // At the start of each pass: the fade's store and record of the pass before, and the timed count.
+    std::vector<uint32_t> stored;
+    std::vector<uint32_t> records;
+    std::vector<uint32_t> counts;
+    system.on_swi = [&](uint32_t)
+    {
+        stored.push_back(system.Load(kEwramBase + 0x400, 4));
+        records.push_back(system.Load(kRecorded + 4, 4));
+        counts.push_back(system.Load(kTimers, 4));
+        if (stored.size() == 6)
+        {
+            cpu.Stop();
+        }
+
+        return true;
+    };
+    cpu.SetStopAddress(0xFFFFFFFF);
+
+    XSFLIB_CHECK(cpu.Run(1'000'000) == ntdlib::arm::StopReason::kStopped);
+    XSFLIB_CHECK(stored == (std::vector<uint32_t>{0, 3, 5, 7, 7, 7}));
+    XSFLIB_CHECK(records == (std::vector<uint32_t>{kSong + 1, 10, 20, 30, 30, 30}));
+    XSFLIB_CHECK(counts == (std::vector<uint32_t>{0, 0, 0, 0, 1, 1}));
+    XSFLIB_CHECK(system.Load(kFrames, 4) == 5);
+
+    gsf::rip::ModelRun run(console.rom, plan, kSong, nullptr);
+    std::vector<uint32_t> model_stored;
+    for (int i = 0; i < 5; i++)
+    {
+        run.Frame();
+        model_stored.push_back(run.Gba().Load(kEwramBase + 0x400, 4));
+    }
+    XSFLIB_CHECK(model_stored == (std::vector<uint32_t>{3, 5, 7, 7, 7}));
+    XSFLIB_CHECK(run.Gba().Load(kRecorded + 4, 4) == 30);
+}
+
+// A fade's tables by pass have one length, and only a fade takes a value by pass.
+void TestFadeErrors()
+{
+    StubPlan uneven = TestPlan();
+    uneven.fade = {Operation::Call(kRecord, {gsf::rip::PassTable({1, 2}), gsf::rip::PassTable({1, 2, 3})})};
+    StubPlan outside = TestPlan();
+    outside.frame.push_back(Operation::Store(kEwramBase + 0x400, gsf::rip::PassTable({1}), 4));
+
+    const auto throws = [](const StubPlan& plan)
+    {
+        try
+        {
+            gsf::rip::BuildStub(plan, kStubAddress);
+        }
+        catch (const std::logic_error&)
+        {
+            return true;
+        }
+
+        return false;
+    };
+    XSFLIB_CHECK(throws(uneven));
+    XSFLIB_CHECK(throws(outside));
 }
 
 // A loader that a boot stub unpacks, as the test runs it.
@@ -727,6 +810,8 @@ int main()
     TestOnce();
     TestTimedOperations();
     TestNoTimedOperations();
+    TestFade();
+    TestFadeErrors();
     TestBootStubExit();
     TestBootStubContinuation();
     TestBootStubLongRecord();

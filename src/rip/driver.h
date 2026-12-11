@@ -28,11 +28,12 @@
 namespace gsf::rip
 {
 
-// The titles and the order of a game's songs that a driver works out from the game's data. An empty title leaves the
-// song named by its number.
+// The titles, the artists and the order of a game's songs that a driver works out from the game's data. An empty title
+// leaves the song named by its number, and an empty artist leaves the song without one.
 struct GameTags
 {
     std::vector<std::string> titles; // by song; a song past the end or with an empty title is "Song N" or "Effect N"
+    std::vector<std::string> artists; // by song, from the game's data; --artist replaces them
     std::vector<int> order;          // the songs in the order of the set; the songs it leaves out follow by number
 };
 
@@ -285,6 +286,7 @@ std::unique_ptr<Driver> FindFrontlineMod(const agblib::agb::Rom& rom, std::strin
 std::unique_ptr<Driver> FindFrontlineXm(const agblib::agb::Rom& rom, std::string& error);
 std::unique_ptr<Driver> FindEngineSoftware(const agblib::agb::Rom& rom, std::string& error);
 std::unique_ptr<Driver> FindClassicNes(const agblib::agb::Rom& rom, std::string& error);
+std::unique_ptr<Driver> FindGax(const agblib::agb::Rom& rom, std::string& error);
 
 // am3's movie player: the sound of a game's movies. FindDriver() doesn't search for it: it plays a part of a game in
 // the table of games with a driver for each part.

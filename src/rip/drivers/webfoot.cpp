@@ -41,6 +41,7 @@
 #include <utility>
 #include <vector>
 
+#include "agblib/agb/game_steps.h"
 #include "agblib/agb/gba.h"
 #include "agblib/agb/rom.h"
 #include "agblib/agb/system.h"
@@ -49,6 +50,7 @@
 #include "agblib/webfoot/game_driver.h"
 
 #include "rip/driver.h"
+#include "rip/game_steps.h"
 
 namespace gsf::rip
 {
@@ -213,18 +215,16 @@ public:
     StubPlan Plan() const override
     {
         const webfoot::SongTable& table = Table();
-        std::vector<uint32_t> headers(size_t(SongCount()), 0);
+
+        // A song of another table starts with the header 0.
+        std::vector<std::vector<agblib::agb::GameStep>> starts;
         for (int song = 0; song < SongCount(); song++)
         {
             int index = 0;
-            if (info_.TableOf(song, index) == &table)
-            {
-                headers[size_t(song)] = table.songs[size_t(index)].address;
-            }
+            const uint32_t header = info_.TableOf(song, index) == &table ? table.songs[size_t(index)].address : 0;
+            starts.push_back(webfoot::StartSteps(routines_, table.music_volume, header));
         }
 
-        // The routines of the 2002 build take the volume and the header. Those of the later build take the music player
-        // first.
         StubPlan plan;
         if (waitcnt_ != 0)
         {
@@ -236,18 +236,14 @@ public:
             plan.start.push_back(Operation::Copy(routines_.iwram_source, kIwramBase, routines_.iwram_size));
         }
 
-        plan.start.push_back(Operation::Call(routines_.init | 1, {{routines_.init_argument}}));
-
-        const Value volume = {uint32_t(table.music_volume)};
-        if (table.build == webfoot::Build::k2002)
+        for (Operation& operation : StepOperations(webfoot::SetUpSteps(routines_)))
         {
-            plan.start.push_back(Operation::Call(routines_.music_volume | 1, {volume}));
-            plan.start.push_back(Operation::Call(routines_.play | 1, {SongTable(headers)}));
+            plan.start.push_back(std::move(operation));
         }
-        else
+
+        for (Operation& operation : SharedStartOperations(starts))
         {
-            plan.start.push_back(Operation::Call(routines_.music_volume | 1, {{routines_.player}, volume}));
-            plan.start.push_back(Operation::Call(routines_.play | 1, {{routines_.player}, SongTable(headers)}));
+            plan.start.push_back(std::move(operation));
         }
 
         // The interrupt comes once every samples_per_interrupt samples of the FIFOs.

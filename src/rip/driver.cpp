@@ -316,7 +316,7 @@ std::unique_ptr<Driver> FindDriver(const agblib::agb::Rom& rom, std::string& err
     error.clear();
     for (const Find find :
          {FindAlphaDream, FindLogikState, FindRd1, FindRd2, FindQuintet, FindMp2k, FindIte, FindBrownie, FindKonami,
-          FindWebfoot, FindFrontlineMod, FindFrontlineXm, FindEngineSoftware, FindClassicNes})
+          FindWebfoot, FindFrontlineMod, FindFrontlineXm, FindEngineSoftware, FindClassicNes, FindGax})
     {
         std::unique_ptr<Driver> driver = find(rom, error);
         if (driver || !error.empty())

@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: MIT
 
-// Tests of the stub's operations for the steps of the game's code that agblib gives for Engine Software's driver: the
-// set-up's calls and stores, and the songs' starts merged into calls and stores from tables by song.
+// Tests of the stub's operations for the steps of the game's code that agblib gives for a driver: the set-up's calls
+// and stores, the songs' starts merged into calls and stores from tables by song, and a start that every song shares.
 
-#include "rip/drivers/engine_software.h"
+#include "rip/game_steps.h"
 
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
 
-#include "agblib/engine_software/driver.h"
+#include "agblib/agb/game_steps.h"
 #include "xsflib/testing/check.h"
 
 #include "rip/stub.h"
@@ -17,7 +17,7 @@
 namespace
 {
 
-using agblib::engine_software::GameStep;
+using agblib::agb::GameStep;
 using gsf::rip::Operation;
 
 constexpr uint32_t kStart = 0x08000101;
@@ -27,6 +27,28 @@ constexpr uint32_t kRamp = 0x08000401;
 constexpr uint32_t kVcount = 0x08000501;
 constexpr uint32_t kObject = 0x02000000;
 constexpr uint32_t kCentre = 0x030003DC;
+
+using Starts = std::vector<std::vector<GameStep>>;
+
+// Returns how many of `cases` `convert` refuses with std::logic_error.
+template <typename Convert>
+int Refusals(const std::vector<Starts>& cases, const Convert& convert)
+{
+    int threw = 0;
+    for (const Starts& starts : cases)
+    {
+        try
+        {
+            convert(starts);
+        }
+        catch (const std::logic_error&)
+        {
+            threw++;
+        }
+    }
+
+    return threw;
+}
 
 // A store and a call keep their kinds, addresses and values.
 void TestStepOperations()
@@ -127,18 +149,7 @@ void TestLaterStartStore()
 
     const std::vector<Operation> operations = gsf::rip::SongStartOperations(starts);
     const std::vector<Operation> step_operations = gsf::rip::StepOperations(steps);
-    int threw = 0;
-    for (const std::vector<std::vector<GameStep>>* bad : {&uneven, &marked_call})
-    {
-        try
-        {
-            gsf::rip::SongStartOperations(*bad);
-        }
-        catch (const std::logic_error&)
-        {
-            threw++;
-        }
-    }
+    const int threw = Refusals({uneven, marked_call}, gsf::rip::SongStartOperations);
 
     XSFLIB_CHECK(operations.size() == 3);
     XSFLIB_CHECK(!operations[0].later_start);
@@ -158,20 +169,74 @@ void TestStartWithUnevenStore()
         {{{.address = kStart, .values = {kObject, 1, 1, 0xD2}}}, {{.address = kCentre, .values = {1}, .size = 4}}},
     };
 
-    int threw = 0;
-    for (const std::vector<std::vector<GameStep>>& starts : cases)
-    {
-        try
-        {
-            gsf::rip::SongStartOperations(starts);
-        }
-        catch (const std::logic_error&)
-        {
-            threw++;
-        }
-    }
+    const int threw = Refusals(cases, gsf::rip::SongStartOperations);
 
     XSFLIB_CHECK(threw == 3);
+}
+
+// Two songs that make the same two steps: a store of a constant, then a call with the song's header and a constant
+// volume. The marked value comes from a table by song, and the others stay constants.
+void TestSharedStartValues()
+{
+    const std::vector<std::vector<GameStep>> starts = {
+        {{.address = kCentre, .values = {7}, .size = 1, .later_start = true},
+         {.address = kStart, .values = {kObject, 0x08040000, 4}, .song_values = 0b10}},
+        {{.address = kCentre, .values = {7}, .size = 1, .later_start = true},
+         {.address = kStart, .values = {kObject, 0x08050000, 4}, .song_values = 0b10}},
+    };
+
+    const std::vector<Operation> operations = gsf::rip::SharedStartOperations(starts);
+
+    XSFLIB_CHECK(operations.size() == 2);
+    XSFLIB_CHECK(operations[0].kind == Operation::Kind::kStore && operations[0].address == kCentre &&
+                 operations[0].size == 1 && operations[0].later_start);
+    XSFLIB_CHECK(operations[0].values.size() == 1 && operations[0].values[0].constant == 7 &&
+                 operations[0].values[0].table.empty());
+    XSFLIB_CHECK(operations[1].kind == Operation::Kind::kCall && operations[1].address == kStart &&
+                 operations[1].routines.empty() && !operations[1].later_start);
+    XSFLIB_CHECK(operations[1].values.size() == 3);
+    XSFLIB_CHECK(operations[1].values[0].constant == kObject && operations[1].values[0].table.empty());
+    XSFLIB_CHECK(operations[1].values[1].table == (std::vector<uint32_t>{0x08040000, 0x08050000}));
+    XSFLIB_CHECK(operations[1].values[2].constant == 4 && operations[1].values[2].table.empty());
+}
+
+// A marked store takes its value from a table by song too.
+void TestSharedStartStore()
+{
+    const std::vector<std::vector<GameStep>> starts = {
+        {{.address = kCentre, .values = {0x03004338}, .size = 4, .song_values = 0b1}},
+        {{.address = kCentre, .values = {0x03004238}, .size = 4, .song_values = 0b1}},
+    };
+
+    const std::vector<Operation> operations = gsf::rip::SharedStartOperations(starts);
+
+    XSFLIB_CHECK(operations.size() == 1 && operations[0].kind == Operation::Kind::kStore);
+    XSFLIB_CHECK(operations[0].values.at(0).table == (std::vector<uint32_t>{0x03004338, 0x03004238}));
+}
+
+// No songs, and each way in which a song's steps can differ from the first song's, have no form in a shared start.
+void TestSharedStartRefusals()
+{
+    const std::vector<GameStep> first = {{.address = kVolume, .values = {4}},
+                                         {.address = kStart, .values = {kObject, 1}, .song_values = 0b10}};
+    std::vector<std::vector<GameStep>> differing(8, first);
+    differing[0].pop_back();
+    differing[1][1].address = kJingle;
+    differing[2][1].size = 4;
+    differing[3][1].later_start = true;
+    differing[4][1].song_values = 0b11;
+    differing[5][1].values.push_back(0);
+    differing[6][0].values[0] = 3;
+    differing[7][1].values[0] = kObject + 4;
+    std::vector<Starts> cases = {{}};
+    for (const std::vector<GameStep>& start : differing)
+    {
+        cases.push_back({first, start});
+    }
+
+    const int threw = Refusals(cases, gsf::rip::SharedStartOperations);
+
+    XSFLIB_CHECK(threw == 9);
 }
 
 } // namespace
@@ -184,6 +249,9 @@ int main()
     TestSongStartWithStore();
     TestStartWithUnevenStore();
     TestLaterStartStore();
+    TestSharedStartValues();
+    TestSharedStartStore();
+    TestSharedStartRefusals();
 
-    return xsflib::testing::Summary("engine_software");
+    return xsflib::testing::Summary("game_steps");
 }

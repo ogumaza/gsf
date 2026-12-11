@@ -69,6 +69,16 @@ players built on mGBA play the sets.
   Fengshen. The songs of each music file are songs, numbered one file after another. With `--effects`, the sound
   effects of the four Super Robot Taisen games are ripped too, started through the game's routine for them. The other
   games' sound effects aren't ripped.
+- Shin'en's GAX Sound Engine: Crash Bandicoot 2: N-Tranced, Jazz Jackrabbit, Crash Bandicoot Purple: Ripto's Rampage,
+  Crash Nitro Kart, Rayman Raving Rabbids, Crash Bandicoot: The Huge Adventure and Ice Age, the US releases. Each song
+  of the copy of the library that the game calls is a song, numbered in the order of the songs' headers in the image.
+  The title and the artist come from the song's text. A song starts as the game's code starts it: at the game's mixing
+  rate, with its set of sound effects, and at the level of the music's channels that the game sets after the start. In
+  Crash Bandicoot Purple and Crash Nitro Kart, the music's volume rises from 0 to full over the first 16 frames, and
+  in Ice Age over the first 33, as the games raise it after each start. Jazz Jackrabbit's level songs play at the
+  mixing rate of the levels, and Ice Age plays every song at 15769 Hz. Crash Bandicoot 2 and Crash Bandicoot: The Huge
+  Adventure fade from one song to the next when they change songs. Their sets start each song as the game starts its
+  first song after power-on, without the fade. The sound effects aren't ripped.
 - Webfoot Technologies' driver: Dragon Ball Z: The Legacy of Goku, The Legacy of Goku II and Buu's Fury, and the
   cartridge with both Dragon Ball Z: Buu's Fury and Dragon Ball GT: Transformation, the US releases. Each song of a song
   table is a song, and it plays at the music volume that the game starts with: 4 of 8, and 3 in GT Transformation. GT
@@ -174,6 +184,7 @@ The other bytes are zeros, which compress to almost nothing. Some drivers keep m
 - Brownie Brown's and Konami's drivers: the whole of each sample that a song read part of, and all of the driver's code.
 - Webfoot Technologies' driver: the whole of each sample that a song read part of, with its entry in the sample table,
   the driver's code and tables, and the game's interrupt handler.
+- Shin'en's GAX Sound Engine: the whole of each wave that a song read part of, and the library's code.
 - Engine Software's driver: the whole of each instrument that a song read part of, with its samples, the driver's code
   and its tables of the vibrato's wave and of the pitches.
 - Frontline Studios' MOD player: the whole of each sample that a song read part of, with its instrument's records, and
@@ -201,13 +212,14 @@ Each mini has the tags `title`, `game`, `length`, `fade` and `utf8`, and `artist
 `loop_length`, the time of one pass. `length` is `loop_start` plus two passes, or a little less for a loop with no intro
 whose first pass is a little shorter. A player that reads the two tags can play another number of passes. Other players
 show them as metadata and play the file as `length` gives it. The title is the song's number, such as "Song 5" or
-"Effect 12", with "(Unused)" after it where the game never plays it. The library has no tags, except `_power_on` in a
-set whose music sounds different at the game's first music after power-on (The Santa Clause 3). Its value is the address
-of a 32-bit word that is 1 in the set. A player writes 0 to it before the boot for a play that comes after the game's
-first music, and the set then plays as the game does at a later start. In Aero the Acro-Bat:
-Rascal Rival Revenge, the game over's commands go on in silence after its last sound. Its length is the end of that
-sound, with a fade of 1 s. Each song of Hugo: The Evil Mirror that ends has the end of its last sound as its length,
-with a fade of 1 s. The options below set the other tags.
+"Effect 12", with "(Unused)" after it where the game never plays it. With the GAX Sound Engine, the title and the
+`artist` tag come from the song's text, and `--artist` replaces the artist. The library has no tags, except `_power_on`
+in a set whose music sounds different at the game's first music after power-on (The Santa Clause 3). Its value is the
+address of a 32-bit word that is 1 in the set. A player writes 0 to it before the boot for a play that comes after the
+game's first music, and the set then plays as the game does at a later start. In Aero the Acro-Bat: Rascal Rival
+Revenge, the game over's commands go on in silence after its last sound. Its length is the end of that sound, with a
+fade of 1 s. Each song of Hugo: The Evil Mirror that ends has the end of its last sound as its length, with a fade of 1
+s. The options below set the other tags.
 
 Options:
 

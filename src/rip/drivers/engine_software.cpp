@@ -18,15 +18,9 @@
 // reads the mixer's buffers in IWRAM, never the cartridge. The library keeps the driver's code, its tables of the
 // vibrato's wave and of the pitches, and the whole of each instrument that a run read part of.
 
-#include "rip/drivers/engine_software.h"
-
-#include <algorithm>
-#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
-#include <span>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -38,6 +32,7 @@
 #include "agblib/sequence_export/engine_software/convert.h"
 
 #include "rip/driver.h"
+#include "rip/game_steps.h"
 
 namespace gsf::rip
 {
@@ -46,38 +41,7 @@ namespace
 
 namespace engine_software = agblib::engine_software;
 
-using engine_software::GameStep;
-
-// The most arguments that a step of the game passes: the stub's calls take r0 to r3.
-constexpr size_t kMaxArguments = 4;
-
-// Returns the store at `place` of every song's start, with each song's value from a table, where every start has a
-// store of one address and size there. Returns nothing where the first start's step there is a call.
-std::optional<Operation> StoreFromTable(const std::vector<std::vector<GameStep>>& starts, size_t place)
-{
-    if (starts.empty() || place >= starts[0].size() || starts[0][place].size == 0)
-    {
-        return std::nullopt;
-    }
-
-    const GameStep& first = starts[0][place];
-    std::vector<uint32_t> values;
-    for (const std::vector<GameStep>& start : starts)
-    {
-        if (place >= start.size() || start[place].address != first.address || start[place].size != first.size ||
-            start[place].later_start != first.later_start)
-        {
-            throw std::logic_error(
-                "a store of a song's start has to be in every song's start, at one address and size");
-        }
-
-        values.push_back(start[place].values.at(0));
-    }
-
-    Operation store = Operation::Store(first.address, SongTable(std::move(values)), first.size);
-    store.later_start = first.later_start;
-    return store;
-}
+using agblib::agb::GameStep;
 
 // The songs of the bank, by number. Every one is music.
 class EngineSoftwareDriver : public SongListDriver<engine_software::DriverInfo>
@@ -163,76 +127,6 @@ private:
 };
 
 } // namespace
-
-std::vector<Operation> StepOperations(std::span<const GameStep> steps)
-{
-    std::vector<Operation> operations;
-    for (const GameStep& step : steps)
-    {
-        Operation operation = step.size == 0 ? Operation::Call(step.address, Constants(step.values))
-                                             : Operation::Store(step.address, {step.values.at(0)}, step.size);
-        operation.later_start = step.later_start;
-        operations.push_back(std::move(operation));
-    }
-
-    return operations;
-}
-
-std::vector<Operation> SongStartOperations(const std::vector<std::vector<GameStep>>& starts)
-{
-    size_t places = 0;
-    for (const std::vector<GameStep>& start : starts)
-    {
-        places = std::max(places, start.size());
-    }
-
-    std::vector<Operation> operations;
-    for (size_t place = 0; place < places; place++)
-    {
-        std::optional<Operation> store = StoreFromTable(starts, place);
-        if (store)
-        {
-            operations.push_back(std::move(*store));
-            continue;
-        }
-
-        std::vector<uint32_t> routines(starts.size(), 0);
-        std::vector<std::vector<uint32_t>> arguments(kMaxArguments, std::vector<uint32_t>(starts.size(), 0));
-        size_t argument_count = 0;
-        for (size_t song = 0; song < starts.size(); song++)
-        {
-            if (place >= starts[song].size())
-            {
-                continue;
-            }
-
-            const GameStep& step = starts[song][place];
-            if (step.size != 0 || step.values.size() > kMaxArguments || step.later_start)
-            {
-                throw std::logic_error(
-                    "a song's start is calls of up to four arguments, and stores that every song makes");
-            }
-
-            routines[song] = step.address;
-            for (size_t a = 0; a < step.values.size(); a++)
-            {
-                arguments[a][song] = step.values[a];
-            }
-
-            argument_count = std::max(argument_count, step.values.size());
-        }
-
-        std::vector<Value> values;
-        for (size_t a = 0; a < argument_count; a++)
-        {
-            values.push_back(SongTable(std::move(arguments[a])));
-        }
-
-        operations.push_back(Operation::CallFromTable(std::move(routines), std::move(values)));
-    }
-
-    return operations;
-}
 
 std::unique_ptr<Driver> FindEngineSoftware(const agblib::agb::Rom& rom, std::string& error)
 {

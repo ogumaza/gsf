@@ -26,12 +26,14 @@
 #include <utility>
 #include <vector>
 
+#include "agblib/agb/game_steps.h"
 #include "agblib/agb/rom.h"
 #include "agblib/frontline_xm/driver.h"
 #include "agblib/sequence_export/agb/settings.h"
 #include "agblib/sequence_export/frontline_xm/convert.h"
 
 #include "rip/driver.h"
+#include "rip/game_steps.h"
 
 namespace gsf::rip
 {
@@ -39,9 +41,6 @@ namespace
 {
 
 namespace frontline_xm = agblib::frontline_xm;
-
-// The load takes the address of the module header less 4.
-constexpr uint32_t kLoadOffset = 4;
 
 // The sizes of the tables of the player: the place in the table of steps for each of 7,680 periods, and 768 steps. The
 // three waves have frontline_xm::kWaveSize bytes each.
@@ -69,30 +68,20 @@ public:
 
     StubPlan Plan() const override
     {
-        std::vector<uint32_t> modules;
-        std::vector<uint32_t> lists;
-        std::vector<uint32_t> lasts;
-        std::vector<uint32_t> volumes;
-        for (const frontline_xm::Song& song : info_.songs)
+        std::vector<std::vector<agblib::agb::GameStep>> starts;
+        for (int song = 0; song < int(info_.songs.size()); song++)
         {
-            modules.push_back(info_.modules[size_t(song.module)].address - kLoadOffset);
-            lists.push_back(song.list);
-            lasts.push_back(song.last);
-            volumes.push_back(song.volume);
+            starts.push_back(frontline_xm::StartSteps(info_, song));
         }
 
         const frontline_xm::Library& lib = info_.library;
         StubPlan plan;
-        plan.start = {
-            Operation::Call(info_.sound_init),
-            Operation::Call(lib.output),
-            Operation::Call(lib.swap),
-            Operation::Call(lib.load, {SongTable(modules), {0}}),
-            Operation::Call(lib.play, {SongTable(lists), {0}, SongTable(lasts)}),
-            Operation::Call(lib.music, {{1}}),
-            Operation::Call(lib.volume, {SongTable(volumes)}),
-            Operation::Call(lib.output),
-        };
+        plan.start = StepOperations(frontline_xm::SetUpSteps(info_));
+        for (Operation& operation : SharedStartOperations(starts))
+        {
+            plan.start.push_back(std::move(operation));
+        }
+
         plan.handlers = {{kIrqVblank, {Operation::Call(lib.swap)}, 1.0}};
         plan.frame = {Operation::Call(lib.frame)};
         return plan;

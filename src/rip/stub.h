@@ -4,8 +4,9 @@
 // to it. The stub sets up the stacks and the interrupt handler. It makes the calls of the start-up code that set up the
 // sound driver, and starts the song whose number the mini stores. It then runs the driver as the game does: the
 // routines that the interrupt handler of the game calls, any routine that the game runs once with the interrupts on,
-// and those that the main loop calls after each vertical blank. After a number of passes of the main loop, it can make
-// other calls once, such as the stop of a song.
+// and those that the main loop calls after each vertical blank. In the first passes of the main loop, it can make the
+// steps of a fade that the game makes after the start. After a number of passes, it can make other calls once, such as
+// the stop of a song.
 //
 // A game that the stub only boots gets a second kind of stub (BootPlan). It does the work of the entry code of the
 // game, and puts a hook in the loader that the game unpacks. The game then runs by itself.
@@ -47,17 +48,22 @@ constexpr uint32_t kSongAddress = 0x080000BE;
 constexpr uint32_t kMaxSong = 0xFFFF;
 
 // A value that the stub passes to a routine or stores: a constant, plus the number of the song when `song` is set. With
-// a table, the value is the word of the table at the number of the song instead. The stub places the tables after its
-// literal pool.
+// a table, the value is the word of the table at the number of the song instead. With a table by pass, which only an
+// operation of StubPlan::fade takes, it's the word of that table at the pass of the main loop, counted from 0. The
+// stub places the tables after its literal pool.
 struct Value
 {
     uint32_t constant = 0;
     bool song = false;
     std::vector<uint32_t> table = {};
+    std::vector<uint32_t> by_pass = {};
 };
 
 // The value that `table` contains for the song.
 Value SongTable(std::vector<uint32_t> table);
+
+// The value that `table` contains for the pass of the main loop.
+Value PassTable(std::vector<uint32_t> table);
 
 // A constant value for each of `words`, in order.
 std::vector<Value> Constants(std::span<const uint32_t> words);
@@ -126,6 +132,12 @@ struct StubPlan
     // What the stub runs once with the interrupts on, before the main loop: a routine of the game that returns only
     // when its sound ends, such as the play of a movie, which waits on what its interrupts do.
     std::vector<Operation> once;
+
+    // What the main loop runs after each vertical blank in its first passes, before `frame`: the steps of a fade that
+    // the game makes after the start, such as a rise of the music's volume. Its values can come from tables by pass
+    // (Value::by_pass), all of one length. It runs in as many passes as those tables have words, or in one without
+    // one.
+    std::vector<Operation> fade;
 
     // What the main loop runs after each vertical blank.
     std::vector<Operation> frame;
@@ -206,6 +218,10 @@ constexpr uint32_t kPowerOnFirstMusic = 1;
 
 // Whether `plan` has timed operations to run.
 bool HasTimedOperations(const StubPlan& plan);
+
+// The passes of the main loop that run the fade of `plan`, or 0 without one. Throws std::logic_error where two of its
+// tables by pass differ in length.
+uint32_t FadePasses(const StubPlan& plan);
 
 // The bytes of the stub for `plan`: the room to find for it.
 uint32_t StubSize(const StubPlan& plan);
